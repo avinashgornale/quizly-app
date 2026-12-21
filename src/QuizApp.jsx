@@ -1398,7 +1398,7 @@ useEffect(() => {
                 <div style={{ background: "#e2e8f0", borderRadius: 20, height: 6 }}>
                   <div style={{ height: 6, borderRadius: 20, background: "#1e40af", width: `${(answeredCount / activeQuiz.questions.length) * 100}%`, transition: "width .3s" }} />
                 </div>
-                               <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+                                                             <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
                   Question {currentQuestion + 1} of {activeQuiz.questions.length} | {answeredCount} answered
                 </p>
               </div>
@@ -1748,84 +1748,87 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
 };
 
 const VerifyEmailPage = ({ onVerified, onLogout }) => {
-  const [message, setMessage] = useState("Open the verification link in the email we sent, then return here. This page will check automatically.");
+  const [message, setMessage] = useState("Open the verification link in the email we sent, then check again.");
+  const [checking, setChecking] = useState(false);
+  const [resending, setResending] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
-    const finishVerification = async () => {
-      if (!auth.currentUser) return;
-      await reload(auth.currentUser);
-      if (!cancelled && auth.currentUser.emailVerified) {
-        await auth.currentUser.getIdToken(true);
-        onVerified();
-      }
-    };
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("mode");
+    const actionCode = params.get("oobCode");
 
-    const checkAutomatically = async () => {
+    if (mode !== "verifyEmail" || !actionCode) return;
+
+    const applyVerificationLink = async () => {
+      setMessage("Verifying your email address...");
       try {
-        const params = new URLSearchParams(window.location.search);
-        const mode = params.get("mode");
-        const actionCode = params.get("oobCode");
-
-        if (mode === "verifyEmail" && actionCode) {
-          setMessage("Verifying your email address...");
-          try {
-            await applyActionCode(auth, actionCode);
-            await finishVerification();
-            setMessage("Email verified successfully.");
-          } catch (actionError) {
-            await finishVerification().catch(() => {});
-            if (!cancelled) setMessage("This verification link is invalid or has already been used. Check again or resend it.");
-          }
+        await applyActionCode(auth, actionCode);
+        await reload(auth.currentUser);
+        if (!cancelled && auth.currentUser?.emailVerified) {
+          await auth.currentUser.getIdToken(true);
+          window.history.replaceState({}, "", window.location.pathname);
+          onVerified();
           return;
         }
-
-        await finishVerification();
+        if (!cancelled) setMessage("The link was accepted, but verification is still syncing. Wait a moment, then check again.");
       } catch (error) {
-        console.error("Unable to refresh verification status:", error);
+        if (!cancelled) setMessage(error.code === "auth/too-many-requests"
+          ? "Firebase is temporarily limiting verification checks. Wait a few minutes, then try again."
+          : "This verification link is invalid or has already been used. Resend a new link or check again.");
       }
     };
 
-    checkAutomatically();
-    const interval = window.setInterval(checkAutomatically, 5000);
-    window.addEventListener("focus", checkAutomatically);
-    document.addEventListener("visibilitychange", checkAutomatically);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-      window.removeEventListener("focus", checkAutomatically);
-      document.removeEventListener("visibilitychange", checkAutomatically);
-    };
+    applyVerificationLink();
+    return () => { cancelled = true; };
   }, [onVerified]);
 
   const check = async () => {
+    if (checking) return;
+    setChecking(true);
     try {
       await reload(auth.currentUser);
-      if (!auth.currentUser.emailVerified) return setMessage("The address is not verified yet. Open the email link, then check again.");
-      await auth.currentUser.getIdToken(true);
-      onVerified();
+      if (!auth.currentUser.emailVerified) {
+        setMessage("The address is not verified yet. Open the email link, then check again.");
+      } else {
+        await auth.currentUser.getIdToken(true);
+        onVerified();
+      }
     } catch (error) {
-      setMessage(error.message || "Unable to refresh verification status.");
+      setMessage(error.code === "auth/too-many-requests"
+        ? "Firebase is temporarily limiting verification checks. Wait a few minutes, then try again."
+        : (error.message || "Unable to refresh verification status."));
+    } finally {
+      setChecking(false);
     }
   };
 
   const resend = async () => {
+    if (resending) return;
+    setResending(true);
     try {
       await sendEmailVerification(auth.currentUser, {
         url: window.location.origin,
         handleCodeInApp: true
       });
-      setMessage("A new verification message was sent. Open the link from the same browser or device. Check spam if needed.");
+      setMessage("A new verification message was sent. Open the link and wait a few seconds before checking.");
     } catch (error) {
-      setMessage(error.message || "Unable to resend verification.");
+      setMessage(error.code === "auth/too-many-requests"
+        ? "Too many email requests. Wait several minutes before requesting another link."
+        : (error.message || "Unable to resend verification."));
+    } finally {
+      window.setTimeout(() => setResending(false), 60000);
     }
   };
 
   return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc" }}><Card style={{ width: 480, textAlign: "center" }}>
     <h2>Verify your email</h2><p style={{ color: "#64748b" }}>{message}</p>
-    <div style={{ display: "flex", gap: 10, justifyContent: "center" }}><Btn onClick={check}>I verified — check again</Btn><Btn variant="ghost" onClick={resend}>Resend</Btn><Btn variant="ghost" onClick={onLogout}>Logout</Btn></div>
+    <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+      <Btn disabled={checking} onClick={check}>{checking ? "Checking..." : "I verified — check again"}</Btn>
+      <Btn disabled={resending} variant="ghost" onClick={resend}>{resending ? "Wait 60s" : "Resend"}</Btn>
+      <Btn variant="ghost" onClick={onLogout}>Logout</Btn>
+    </div>
   </Card></div>;
 };
 
