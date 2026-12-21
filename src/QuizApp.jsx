@@ -10,6 +10,7 @@ import {
   sendEmailVerification,
   updatePassword,
   deleteUser as deleteAuthUser,
+  applyActionCode,
   reload,
   signOut
 } from "firebase/auth";
@@ -1066,8 +1067,8 @@ useEffect(() => {
           const enrollmentData = {
             organizationId: user.organizationId,
             studentId: user.id,
-            studentName: user.name || studentName || "",
-            studentUSN: user.usn || studentUSN || "",
+            studentName: user.name || "",
+            studentUSN: user.usn || "",
             courseId: course.id,
             createdAt: new Date().toISOString()
           };
@@ -1397,7 +1398,7 @@ useEffect(() => {
                 <div style={{ background: "#e2e8f0", borderRadius: 20, height: 6 }}>
                   <div style={{ height: 6, borderRadius: 20, background: "#1e40af", width: `${(answeredCount / activeQuiz.questions.length) * 100}%`, transition: "width .3s" }} />
                 </div>
-                <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
+                               <p style={{ margin: "6px 0 0", fontSize: 13, color: "#64748b" }}>
                   Question {currentQuestion + 1} of {activeQuiz.questions.length} | {answeredCount} answered
                 </p>
               </div>
@@ -1581,7 +1582,6 @@ useEffect(() => {
             )}
           </>
         )}
-
        {/*  MY COURSES TAB  quiz list inside a course  */}
        {tab === "mycourses" && selectedCourse && (
           <>
@@ -1752,14 +1752,36 @@ const VerifyEmailPage = ({ onVerified, onLogout }) => {
 
   useEffect(() => {
     let cancelled = false;
-    const checkAutomatically = async () => {
+
+    const finishVerification = async () => {
       if (!auth.currentUser) return;
+      await reload(auth.currentUser);
+      if (!cancelled && auth.currentUser.emailVerified) {
+        await auth.currentUser.getIdToken(true);
+        onVerified();
+      }
+    };
+
+    const checkAutomatically = async () => {
       try {
-        await reload(auth.currentUser);
-        if (!cancelled && auth.currentUser.emailVerified) {
-          await auth.currentUser.getIdToken(true);
-          onVerified();
+        const params = new URLSearchParams(window.location.search);
+        const mode = params.get("mode");
+        const actionCode = params.get("oobCode");
+
+        if (mode === "verifyEmail" && actionCode) {
+          setMessage("Verifying your email address...");
+          try {
+            await applyActionCode(auth, actionCode);
+            await finishVerification();
+            setMessage("Email verified successfully.");
+          } catch (actionError) {
+            await finishVerification().catch(() => {});
+            if (!cancelled) setMessage("This verification link is invalid or has already been used. Check again or resend it.");
+          }
+          return;
         }
+
+        await finishVerification();
       } catch (error) {
         console.error("Unable to refresh verification status:", error);
       }
@@ -1767,9 +1789,14 @@ const VerifyEmailPage = ({ onVerified, onLogout }) => {
 
     checkAutomatically();
     const interval = window.setInterval(checkAutomatically, 5000);
+    window.addEventListener("focus", checkAutomatically);
+    document.addEventListener("visibilitychange", checkAutomatically);
+
     return () => {
       cancelled = true;
       window.clearInterval(interval);
+      window.removeEventListener("focus", checkAutomatically);
+      document.removeEventListener("visibilitychange", checkAutomatically);
     };
   }, [onVerified]);
 
@@ -1788,13 +1815,14 @@ const VerifyEmailPage = ({ onVerified, onLogout }) => {
     try {
       await sendEmailVerification(auth.currentUser, {
         url: window.location.origin,
-        handleCodeInApp: false
+        handleCodeInApp: true
       });
-      setMessage("A new verification message was sent. Check your inbox and spam folder.");
+      setMessage("A new verification message was sent. Open the link from the same browser or device. Check spam if needed.");
     } catch (error) {
       setMessage(error.message || "Unable to resend verification.");
     }
   };
+
   return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc" }}><Card style={{ width: 480, textAlign: "center" }}>
     <h2>Verify your email</h2><p style={{ color: "#64748b" }}>{message}</p>
     <div style={{ display: "flex", gap: 10, justifyContent: "center" }}><Btn onClick={check}>I verified — check again</Btn><Btn variant="ghost" onClick={resend}>Resend</Btn><Btn variant="ghost" onClick={onLogout}>Logout</Btn></div>
