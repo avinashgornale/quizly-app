@@ -469,7 +469,7 @@ export const AdminApp = ({ db, setDb, user, onLogout }) => {
       setIndependentFaculty(result.data.faculty || []);
       setPlatformError("");
     } catch (error) {
-      setPlatformError(error.message || "Unable to load independent faculty accounts.");
+      setPlatformError(getCallableErrorMessage(error, "Unable to load independent faculty accounts."));
     }
   }, [platformAdministrator]);
 
@@ -481,7 +481,7 @@ export const AdminApp = ({ db, setDb, user, onLogout }) => {
       setManagedInstitutions(result.data.institutions || []);
       setPlatformError("");
     } catch (error) {
-      setPlatformError(error.message || "Unable to load institutions.");
+      setPlatformError(getCallableErrorMessage(error, "Unable to load institutions."));
     }
   }, [platformAdministrator]);
 
@@ -520,7 +520,7 @@ export const AdminApp = ({ db, setDb, user, onLogout }) => {
     setSetupError("");
     try {
       const createInvitation = httpsCallable(functions, "createInvitation");
-      const result = await createInvitation({ ...invitationForm, inviteBaseUrl: `${window.location.origin}${window.location.pathname}` });
+      const result = await createInvitation({ ...invitationForm, inviteBaseUrl: `${window.origin}${window.location.pathname}` });
       setInvitationLinks(previous => [...previous, { email: invitationForm.email.trim(), url: invitationUrl(result.data.token) }]);
       setInvitationForm({ name: "", email: "", role: invitationForm.role });
     } catch (error) {
@@ -542,7 +542,7 @@ export const AdminApp = ({ db, setDb, user, onLogout }) => {
     setSetupError("");
     try {
       const bulkCreateInvitations = httpsCallable(functions, "bulkCreateInvitations");
-      const result = await bulkCreateInvitations({ rows, inviteBaseUrl: `${window.location.origin}${window.location.pathname}` });
+      const result = await bulkCreateInvitations({ rows, inviteBaseUrl: `${window.origin}${window.location.pathname}` });
       setInvitationLinks(previous => [...previous, ...result.data.invitations.map(item => ({ email: item.email, url: invitationUrl(item.token) }))]);
       if (result.data.errors.length) setSetupError(`${result.data.errors.length} row(s) could not be imported.`);
     } catch (error) {
@@ -696,6 +696,34 @@ export const AdminApp = ({ db, setDb, user, onLogout }) => {
     }
   };
 
+  const myCourses = db.courses.filter(course => course.teacherId === user.id);
+  const myQuizzes = db.quizzes.filter(quiz => myCourses.some(course => course.id === quiz.courseId));
+  const [courseForm, setCourseForm] = useState({ name: "", description: "" });
+  const [saving, setSaving] = useState(false);
+  const createCourse = async () => {
+    if (!courseForm.name.trim()) return setErr("Course name is required.");
+    setSaving(true);
+    try {
+      const course = {
+        organizationId: user.organizationId,
+        name: courseForm.name.trim(),
+        description: courseForm.description || "",
+        teacherId: user.id,
+        joinCode: genCode("CRS-"),
+        createdAt: new Date().toISOString()
+      };
+      const ref = await addDoc(collection(firestore, "courses"), course);
+      setDb(previous => ({ ...previous, courses: [...previous.courses, { id: ref.id, ...course }] }));
+      setModal(null);
+      setCourseForm({ name: "", description: "" });
+      setErr("");
+    } catch (createError) {
+      setErr(createError.message || "Unable to create the course.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveCourse = async () => {
     if (!form.name || !form.teacherId) return setErr("Name and teacher required.");
 
@@ -766,1497 +794,138 @@ export const AdminApp = ({ db, setDb, user, onLogout }) => {
       <main style={{ flex: 1, padding: 32, background: "#f8fafc", minHeight: "100vh" }}>
 
        {tab === "overview" && (
-          platformAdministrator ? <>
-            <div style={{ marginBottom: 26 }}><div style={{ color: "#2563eb", fontWeight: 800, fontSize: 12, letterSpacing: 1.2, textTransform: "uppercase" }}>Platform administration</div><h2 style={{ margin: "6px 0", fontWeight: 900, fontSize: 30, color: "#0f172a" }}>Quizly Control Center</h2><p style={{ color: "#64748b", margin: 0 }}>Manage customer institutions, subscriptions, and independent faculty from one place.</p></div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 16, marginBottom: 28 }}>
-              <Stat label="Institutions" value={managedInstitutions.length} color="#2563eb" />
-              <Stat label="Active institutions" value={managedInstitutions.filter(item => item.subscriptionStatus === "active").length} color="#059669" />
-              <Stat label="Awaiting UPI" value={managedInstitutions.filter(item => item.subscriptionStatus === "pending_payment").length} color="#d97706" />
-              <Stat label="Independent faculty" value={independentFaculty.length} color="#7c3aed" />
-            </div>
-            {platformError && <p style={{ color: "#dc2626" }}>{platformError}</p>}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 18 }}>
-              <Card><h3 style={{ marginTop: 0 }}>Institution onboarding</h3><p style={{ color: "#64748b" }}>Create a coordinator login, choose complimentary or subscription access, and record UPI activation.</p><Btn onClick={() => setTab("platformInstitutions")}>Manage institutions</Btn></Card>
-              <Card><h3 style={{ marginTop: 0 }}>Independent educators</h3><p style={{ color: "#64748b" }}>Review self-service and super-admin-created faculty workspaces without mixing them into institution users.</p><Btn variant="purple" onClick={() => setTab("platformFaculty")}>Manage faculty</Btn></Card>
-            </div>
-          </> : <>
-            <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Institution Overview</h2>
+          <>
+            <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Welcome, {String(user.name || "Faculty").split(" ")[0]}</h2>
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 32 }}>
-              <Stat label="Teachers" value={teachers.length} color="#2563eb" />
-              <Stat label="Students" value={db.users.filter(u => u.role === "student").length} color="#059669" />
-              <Stat label="Courses" value={db.courses.length} color="#7c3aed" />
-              <Stat label="Quizzes" value={db.quizzes.length} color="#d97706" />
-              <Stat label="Attempts" value={db.attempts.length} color="#dc2626" />
+              <Stat label="My Courses" value={myCourses.length} color="#2563eb" />
+              <Stat label="My Quizzes" value={myQuizzes.length} color="#7c3aed" />
             </div>
-            <Card><h3 style={{ margin: "0 0 12px", fontSize: 15 }}>QR-based access</h3><p style={{ color: "#64748b", fontSize: 14 }}>Students access assigned courses and active quizzes through controlled codes.</p><Btn onClick={() => setTab("courses")}>View courses</Btn></Card>
           </>
         )}
-
-       {tab === "platformInstitutions" && platformAdministrator && (
+        {tab === "courses" && (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <div><h2 style={{ margin: 0 }}>Institution management</h2><p style={{ color: "#64748b" }}>Create coordinator logins and activate UPI subscriptions.</p></div>
-              <Btn onClick={() => openModal("managedInstitution", { billingMode: "subscription", billingCycle: "monthly" })}>+ New institution</Btn>
+              <h2 style={{ margin: 0 }}>My Courses</h2>
+              <Btn onClick={() => { setForm({ name: "", description: "" }); setModal("course"); }}>+ New Course</Btn>
             </div>
-            {platformError && <p style={{ color: "#dc2626" }}>{platformError}</p>}
-            <div style={{ display: "grid", gap: 14 }}>
-              {managedInstitutions.length === 0 ? <Card>No managed institutions yet.</Card> : managedInstitutions.map(item => <Card key={item.id}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 20 }}>
-                  <div><div style={{ fontWeight: 800, fontSize: 17 }}>{item.name}</div><div style={{ color: "#64748b", fontSize: 13 }}>{item.coordinatorName} · {item.coordinatorEmail}</div></div>
-                  <div style={{ textAlign: "right", fontSize: 13 }}><strong>{item.billingMode === "complimentary" ? "Complimentary" : `${item.billingCycle} · UPI`}</strong><div style={{ color: item.subscriptionStatus === "active" ? "#15803d" : "#b45309" }}>{item.subscriptionStatus.replaceAll("_", " ")}</div></div>
-                  {item.subscriptionStatus !== "active" && <Btn size="sm" variant="success" onClick={() => activateInstitution(item)}>Record UPI & activate</Btn>}
-                </div>
-              </Card>)}
-            </div>
-          </>
-        )}
-
-       {tab === "platformFaculty" && platformAdministrator && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <div><h2 style={{ margin: 0 }}>Independent faculty</h2><p style={{ color: "#64748b" }}>Standalone educator workspaces and their subscription status.</p></div>
-              <Btn variant="purple" onClick={() => openModal("user", { role: "teacher", independent: true, plan: "monthly", billingMode: "subscription" })}>+ New independent faculty</Btn>
-            </div>
-            {platformError && <p style={{ color: "#dc2626" }}>{platformError}</p>}
-            {independentFaculty.length === 0
-              ? <Card><p style={{ margin: 0, color: "#64748b" }}>No independent faculty accounts yet.</p></Card>
-              : <div style={{ display: "grid", gap: 12 }}>{independentFaculty.map(faculty => <Card key={faculty.uid} style={{ padding: "16px 20px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 18, alignItems: "center" }}>
-                  <div><div style={{ fontWeight: 800 }}>{faculty.name}</div><div style={{ fontSize: 13, color: "#64748b", marginTop: 3 }}>{faculty.email}</div></div>
-                  <div style={{ textAlign: "right", fontSize: 13 }}><strong>{faculty.billingMode === "complimentary" ? "Complimentary" : faculty.billingCycle || "monthly"}</strong><div style={{ color: faculty.subscriptionStatus === "active" ? "#15803d" : "#b45309", textTransform: "capitalize", marginTop: 3 }}>{faculty.subscriptionStatus.replaceAll("_", " ")}</div></div>
-                </div>
-              </Card>)}</div>}
-          </>
-        )}
-
-       {tab === "users" && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <h2 style={{ margin: 0, fontWeight: 800, fontSize: 26, color: "#0f172a" }}>User Management</h2>
-              <Btn onClick={() => openModal("user", { role: "student" })}>+ Add User</Btn>
-            </div>
-           {["teacher", "student"].map(role => (
-              <div key={role} style={{ marginBottom: 32 }}>
-                <h3 style={{ margin: "0 0 12px", fontWeight: 700, color: roleColor[role], textTransform: "capitalize" }}>
-                 {role === "teacher" ? "" : ""} {role}s
-                </h3>
-                <div style={{ display: "grid", gap: 12 }}>
-                 {db.users.filter(u => u.role === role).map(u => (
-                    <Card key={u.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 20px" }}>
-                      <div>
-                        <div style={{ fontWeight: 700, color: "#1e293b" }}>{u.name}</div>
-                       {/* Email is masked here  full details only in Credentials tab */}
-                        <div style={{ fontSize: 13, color: "#64748b" }}>{maskEmail(u.email)}</div>
-                      </div>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <Btn size="sm" variant="ghost"  onClick={() => openModal("user", { ...u })}>Edit</Btn>
-                        <Btn size="sm" variant="danger" onClick={() => deleteUser(u.id)}>Delete</Btn>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </>
-        )}
-
-       {tab === "courses" && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <h2 style={{ margin: 0, fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Course Management</h2>
-              <Btn onClick={() => openModal("course", {})}>+ Add Course</Btn>
-            </div>
-            <div style={{ display: "grid", gap: 14 }}>
-             {db.courses.map(c => {
-                const teacher  = db.users.find(u => u.id === c.teacherId);
-                const qCount   = db.quizzes.filter(q => q.courseId === c.id).length;
-                const enrolled = db.enrollments.filter(e => e.courseId === c.id).length;
-                return (
-                  <Card key={c.id}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: 16, color: "#1e293b" }}>{c.name}</div>
-                        <div style={{ fontSize: 13, color: "#64748b", marginTop: 4 }}>{c.description}</div>
-                        <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8, display: "flex", alignItems: "center", gap: 12 }}>
-                          <span> {teacher?.name || "Unassigned"}</span>
-                          <span> {qCount} quiz{qCount !== 1 ? "zes" : ""}</span>
-                          <span> {enrolled} enrolled</span>
-                          <span style={{ background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 6, padding: "2px 8px", fontFamily: "monospace", fontWeight: 700, color: "#475569" }}>{c.joinCode}</span>
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <Btn size="sm" variant="purple" onClick={() => setQrTarget({ title: c.name, code: c.joinCode, description: `Share this QR to give students access to "${c.name}"` })}> QR Code</Btn>
-                        <Btn size="sm" variant="ghost"  onClick={() => openModal("course", { ...c })}>Edit</Btn>
-                        <Btn size="sm" variant="danger" onClick={() => deleteCourse(c.id)}>Delete</Btn>
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-       {tab === "quizzes" && (
-          <>
-            <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>All Quizzes</h2>
-           {db.quizzes.length === 0
-              ? <Card><p style={{ color: "#94a3b8", textAlign: "center" }}>No quizzes created yet.</p></Card>
-              : <div style={{ display: "grid", gap: 14 }}>
-               {db.quizzes.map(q => {
-                  const course   = db.courses.find(c => c.id === q.courseId);
-                  const attempts = db.attempts.filter(a => a.quizId === q.id);
-                  const avgScore = attempts.length ? Math.round(attempts.reduce((s, a) => {
-                    const maximum = Number(a.maximumScore) || getQuizMaximumScore(q);
-                    return s + (maximum ? (Number(a.score) / maximum) * 100 : 0);
-                  }, 0) / attempts.length) : null;
-                  return (
-                    <Card key={q.id}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: 16, color: "#1e293b" }}>{q.title}</div>
-                          <div style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>{q.description}</div>
-                          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8, display: "flex", gap: 12, alignItems: "center" }}>
-                            <span> {course?.name}</span>
-                            <span> {q.questions.length} Qs</span>
-                            <span> {attempts.length} attempts{avgScore !== null ? `  Avg ${avgScore}%` : ""}</span>
-                            <span style={{ background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 6, padding: "2px 8px", fontWeight: 700, color: "#475569" }}>Timed QR access</span>
-                          </div>
-                        </div>
-                        <Btn size="sm" variant="purple" onClick={() => setQrTarget({ title: q.title, quizId: q.id, description: `Share this temporary QR so students can access the quiz "${q.title}"` })}> QR Code</Btn>
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            }
-          </>
-        )}
-
-       {tab === "integrity" && (() => {
-          const activeSessions = db.quizSessions.filter(session => session.status === "active");
-          const suspiciousStudents = new Set(db.integrityLogs.map(log => log.studentId)).size;
-          const autoSubmitted = db.attempts.filter(attempt => attempt.autoSubmitted).length;
-          return (
-            <>
-              <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26 }}>Examination Integrity Dashboard</h2>
-              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 24 }}>
-                <Stat label="Active Students" value={activeSessions.length} color="#2563eb" />
-                <Stat label="Suspicious Students" value={suspiciousStudents} color="#dc2626" />
-                <Stat label="Integrity Events" value={db.integrityLogs.length} color="#d97706" />
-                <Stat label="Auto Submitted" value={autoSubmitted} color="#7c3aed" />
-              </div>
-              <Card style={{ padding: 0, overflow: "hidden" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                  <thead><tr style={{ background: "#f8fafc" }}>
-                    {["Time", "Student", "USN", "Quiz", "Event", "Violation #"].map(label => <th key={label} style={{ padding: 10, textAlign: "left" }}>{label}</th>)}
-                  </tr></thead>
-                  <tbody>
-                    {[...db.integrityLogs].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 100).map(log => {
-                      const quiz = db.quizzes.find(item => item.id === log.quizId);
-                      return <tr key={log.id} style={{ borderTop: "1px solid #e2e8f0" }}>
-                        <td style={{ padding: 10 }}>{new Date(log.createdAt).toLocaleString()}</td>
-                        <td style={{ padding: 10 }}>{log.studentName}</td>
-                        <td style={{ padding: 10 }}>{log.studentUSN}</td>
-                        <td style={{ padding: 10 }}>{quiz?.title || "-"}</td>
-                        <td style={{ padding: 10, color: "#991b1b", fontWeight: 700 }}>{log.type}</td>
-                        <td style={{ padding: 10 }}>{log.violationCount}</td>
-                      </tr>;
-                    })}
-                  </tbody>
-                </table>
+            {myCourses.length === 0 ? <Card>No courses assigned yet.</Card> : <div style={{ display: "grid", gap: 12 }}>{myCourses.map(course => (
+              <Card key={course.id}>
+                <div style={{ fontWeight: 700 }}>{course.name}</div>
+                <div style={{ color: "#64748b", fontSize: 13 }}>{course.description}</div>
+                {course.joinCode && <div style={{ marginTop: 8, fontFamily: "monospace", fontWeight: 700 }}>{course.joinCode}</div>}
               </Card>
-            </>
-          );
-        })()}
-
-       {tab === "onboarding" && (
-        <div>
-          <h2 style={{ margin: "0 0 6px" }}>Institution onboarding</h2>
-          <p style={{ color: "#64748b", marginTop: 0 }}>Complete the setup checklist, invite members, and activate the pilot workspace.</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(210px,1fr))", gap: 12, marginBottom: 20 }}>
-            {[
-              ["Institution profile", Boolean(institution.college)],
-              ["Department", db.departments.length > 0],
-              ["Academic term", db.academicTerms.length > 0],
-              ["Faculty", teachers.length > 0],
-              ["Students", db.users.some(item => item.role === "student")],
-              ["Sample quiz", db.quizzes.length > 0]
-            ].map(([label, complete]) => <Card key={label} style={{ padding: 16, borderColor: complete ? "#86efac" : "#fde68a" }}>
-              <div style={{ fontWeight: 700 }}>{complete ? "✓" : "○"} {label}</div>
-              <div style={{ fontSize: 12, color: complete ? "#15803d" : "#92400e", marginTop: 4 }}>{complete ? "Complete" : "Required"}</div>
-            </Card>)}
-          </div>
-
-          <Card style={{ marginBottom: 18 }}>
-            <h3 style={{ marginTop: 0 }}>Departments</h3>
-            <div style={{ display: "flex", gap: 10 }}><input value={departmentName} onChange={event => setDepartmentName(event.target.value)} placeholder="Department name" style={{ flex: 1, padding: 10, border: "1px solid #cbd5e1", borderRadius: 8 }} /><Btn onClick={addDepartment}>Add</Btn></div>
-            <div style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap" }}>{db.departments.map(department => <span key={department.id} style={{ background: "#eff6ff", padding: "6px 10px", borderRadius: 20 }}>{department.name} <button aria-label={`Delete ${department.name}`} onClick={() => deleteDoc(doc(firestore, "departments", department.id))} style={{ border: 0, background: "transparent", cursor: "pointer" }}>×</button></span>)}</div>
-          </Card>
-
-          <Card style={{ marginBottom: 18 }}>
-            <h3 style={{ marginTop: 0 }}>Programs and batches</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr auto", gap: 10 }}>
-              <input value={programName} onChange={event => setProgramName(event.target.value)} placeholder="Program, e.g. B.Tech CSE" style={{ padding: 10, border: "1px solid #cbd5e1", borderRadius: 8 }} />
-              <Btn onClick={() => addCatalogItem("programs", programName, setProgramName)}>Add program</Btn>
-              <input value={batchName} onChange={event => setBatchName(event.target.value)} placeholder="Batch, e.g. 2026" style={{ padding: 10, border: "1px solid #cbd5e1", borderRadius: 8 }} />
-              <Btn onClick={() => addCatalogItem("batches", batchName, setBatchName)}>Add batch</Btn>
-            </div>
-            <div style={{ marginTop: 12 }}><strong>Programs:</strong> {db.programs.map(item => item.name).join(", ") || "None"}</div>
-            <div style={{ marginTop: 8 }}><strong>Batches:</strong> {db.batches.map(item => item.name).join(", ") || "None"}</div>
-          </Card>
-
-          <Card style={{ marginBottom: 18 }}>
-            <h3 style={{ marginTop: 0 }}>Academic term</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr auto", gap: 10, alignItems: "end" }}>
-              <Input label="Term name" value={termForm.name} onChange={event => setTermForm({ ...termForm, name: event.target.value })} />
-              <Input label="Starts" type="date" value={termForm.startsAt} onChange={event => setTermForm({ ...termForm, startsAt: event.target.value })} />
-              <Input label="Ends" type="date" value={termForm.endsAt} onChange={event => setTermForm({ ...termForm, endsAt: event.target.value })} />
-              <Btn onClick={addAcademicTerm} style={{ marginBottom: 16 }}>Add</Btn>
-            </div>
-            {db.academicTerms.map(term => <div key={term.id} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid #e2e8f0" }}><span>{term.name} · {term.startsAt || "No start"} to {term.endsAt || "No end"}</span><button onClick={() => deleteDoc(doc(firestore, "academicTerms", term.id))}>Delete</button></div>)}
-          </Card>
-
-          <Card style={{ marginBottom: 18 }}>
-            <h3 style={{ marginTop: 0 }}>Invite one person</h3>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr 160px auto", gap: 10, alignItems: "end" }}>
-              <Input label="Name" value={invitationForm.name} onChange={event => setInvitationForm({ ...invitationForm, name: event.target.value })} />
-              <Input label="Email" type="email" value={invitationForm.email} onChange={event => setInvitationForm({ ...invitationForm, email: event.target.value })} />
-              <Select label="Role" value={invitationForm.role} onChange={event => setInvitationForm({ ...invitationForm, role: event.target.value })} options={[{ value: "teacher", label: "Faculty" }, { value: "student", label: "Student" }]} />
-              <Btn disabled={setupWorking} onClick={inviteMember} style={{ marginBottom: 16 }}>Create invite</Btn>
-            </div>
-          </Card>
-
-          <Card style={{ marginBottom: 18 }}>
-            <h3 style={{ marginTop: 0 }}>Bulk invitation import</h3>
-            <p style={{ color: "#64748b", fontSize: 13 }}>CSV columns: name, email, role, usn, department, program, batch. Up to 500 rows.</p>
-            <Textarea value={bulkCsv} onChange={event => setBulkCsv(event.target.value)} rows={8} />
-            <Btn disabled={setupWorking} onClick={importInvitations}>Create invitation links</Btn>
-          </Card>
-
-          {invitationLinks.length > 0 && <Card style={{ marginBottom: 18 }}><h3 style={{ marginTop: 0 }}>Invitation links</h3>{invitationLinks.map(item => <div key={`${item.email}-${item.url}`} style={{ marginBottom: 10 }}><strong>{item.email}</strong><div style={{ display: "flex", gap: 8 }}><input readOnly value={item.url} style={{ flex: 1, padding: 8 }} /><Btn size="sm" onClick={() => navigator.clipboard?.writeText(item.url)}>Copy</Btn></div></div>)}</Card>}
-
-          {setupError && <p style={{ color: "#dc2626" }}>{setupError}</p>}
-          <Card style={{ background: organization.status === "active" ? "#f0fdf4" : "#faf5ff" }}>
-            <h3 style={{ marginTop: 0 }}>Pilot subscription</h3>
-            <p>Plan: <strong>{organization.subscription?.plan || "pilot"}</strong> · Status: <strong>{organization.subscription?.status || "trialing"}</strong> · Students: {db.users.filter(item => item.role === "student").length}/{organization.subscription?.studentLimit || 1000}</p>
-            <Btn disabled={setupWorking || organization.status === "active"} onClick={activateWorkspace}>{organization.status === "active" ? "Institution active" : "Activate institution"}</Btn>
-          </Card>
-        </div>
-       )}
-
-       {tab === "institution" && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <h2 style={{ margin: 0, fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Institution Settings</h2>
-              <Btn onClick={() => openModal("institution", { ...institution })}>Edit Branding</Btn>
-            </div>
-            <Card>
-              {institution.logoUrl && <img src={institution.logoUrl} alt="College logo" style={{ maxHeight: 72, marginBottom: 14 }} />}
-              <h3 style={{ margin: "0 0 6px", fontSize: 20 }}>{institution.college || "College Name Not Set"}</h3>
-              <p style={{ margin: "0 0 8px", color: "#475569" }}>{institution.department || "Department Name Not Set"}</p>
-              <p style={{ margin: "0 0 4px", color: "#64748b" }}>{institution.address || ""}</p>
-              <p style={{ margin: "0 0 4px", color: "#64748b" }}>{institution.website || ""}</p>
-              <p style={{ margin: "0", color: "#64748b" }}>{institution.accreditation || ""}</p>
-            </Card>
+            ))}</div>}
           </>
         )}
-
-       {/*  Credentials tab  admin only, post-login  */}
-       {tab === "credentials" && user.role === "admin" && (
+        {tab === "quizzes" && (
           <>
-            <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}> Login Credentials</h2>
-            <CredentialsPanel db={db} />
+            <h2 style={{ margin: "0 0 24px" }}>My Quizzes</h2>
+            {myQuizzes.length === 0 ? <Card>No quizzes available yet.</Card> : <div style={{ display: "grid", gap: 12 }}>{myQuizzes.map(quiz => (
+              <Card key={quiz.id}><div style={{ fontWeight: 700 }}>{quiz.title}</div><div style={{ color: "#64748b", fontSize: 13 }}>{quiz.description}</div></Card>
+            ))}</div>}
           </>
         )}
-
       </main>
-
-     {modal === "user" && (
-        <Modal title={form.independent ? "Create independent faculty" : form.id ? "Edit User" : "Add User"} onClose={closeModal}>
-          <Input label="Full Name"     value={form.name     || ""} onChange={e => setForm({ ...form, name:     e.target.value })} />
-          <Input label="FACULTY ID/USN" value={form.usn     || ""} onChange={e => setForm({ ...form, usn:      e.target.value })} />
-          <Input label="Email"         value={form.email    || ""} onChange={e => setForm({ ...form, email:    e.target.value })} type="email" />
-          <Input label="Password"      value={form.password || ""} onChange={e => setForm({ ...form, password: e.target.value })} />
-          <Select label="Role" value={form.role || "student"} onChange={e => setForm({ ...form, role: e.target.value })}
-            options={[{ value: "teacher", label: "Teacher" }, { value: "student", label: "Student" }]} />
-          {form.independent && <>
-            <Select label="Plan" value={form.plan || "monthly"} onChange={e => setForm({ ...form, plan: e.target.value })} options={[{ value: "monthly", label: "Monthly" }, { value: "annual", label: "Annual" }]} />
-            <Select label="Access" value={form.billingMode || "subscription"} onChange={e => setForm({ ...form, billingMode: e.target.value })} options={[{ value: "subscription", label: "Subscription required" }, { value: "complimentary", label: "Complimentary — no charge" }]} />
-          </>}
-          {form.role === "teacher" && <>
-            {!form.independent && <Select label="Program" value={form.programId || ""} onChange={e => setForm({ ...form, programId: e.target.value })} options={[{ value: "", label: "Select program" }, ...db.programs.map(program => ({ value: program.id, label: program.name }))]} />}
-            <Input label="College Name" value={form.college || ""} onChange={e => setForm({ ...form, college: e.target.value })} />
-            <Input label="Department Name" value={form.department || ""} onChange={e => setForm({ ...form, department: e.target.value })} />
-            <Input label="Designation" value={form.designation || ""} onChange={e => setForm({ ...form, designation: e.target.value })} />
-            <Input label="Employee ID" value={form.employeeId || ""} onChange={e => setForm({ ...form, employeeId: e.target.value })} />
-            <Input label="College Logo URL" value={form.logoUrl || ""} onChange={e => setForm({ ...form, logoUrl: e.target.value })} />
-          </>}
-         {err && <p style={{ color: "#dc2626", fontSize: 13 }}>{err}</p>}
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <Btn variant="ghost" onClick={closeModal}>Cancel</Btn>
-            <Btn onClick={saveUser}>{form.independent ? "Create Faculty Workspace" : form.id ? "Save Changes" : "Add User"}</Btn>
-          </div>
-        </Modal>
-      )}
-
-     {modal === "managedInstitution" && (
-        <Modal title="Create institution and coordinator" onClose={closeModal}>
-          <Input label="Institution name" value={form.institutionName || ""} onChange={e => setForm({ ...form, institutionName: e.target.value })} />
-          <Input label="Coordinator name" value={form.coordinatorName || ""} onChange={e => setForm({ ...form, coordinatorName: e.target.value })} />
-          <Input label="Coordinator email" type="email" value={form.coordinatorEmail || ""} onChange={e => setForm({ ...form, coordinatorEmail: e.target.value })} />
-          <Input label="Temporary password" type="password" value={form.password || ""} onChange={e => setForm({ ...form, password: e.target.value })} />
-          <Select label="Access" value={form.billingMode || "subscription"} onChange={e => setForm({ ...form, billingMode: e.target.value })} options={[{ value: "subscription", label: "Subscription — UPI payment" }, { value: "complimentary", label: "Complimentary — no charge" }]} />
-          {form.billingMode !== "complimentary" && <Select label="Billing cycle" value={form.billingCycle || "monthly"} onChange={e => setForm({ ...form, billingCycle: e.target.value })} options={[{ value: "monthly", label: "Monthly" }, { value: "annual", label: "Annual" }]} />}
-          {err && <p style={{ color: "#dc2626" }}>{err}</p>}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}><Btn variant="ghost" onClick={closeModal}>Cancel</Btn><Btn onClick={createInstitutionAccount}>Create institution</Btn></div>
-        </Modal>
-      )}
-
-     {modal === "course" && (
-        <Modal title={form.id ? "Edit Course" : "Add Course"} onClose={closeModal}>
-          <Input    label="Course Name"   value={form.name        || ""} onChange={e => setForm({ ...form, name:        e.target.value })} />
-          <Textarea label="Description"   value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <Select   label="Assign Teacher" value={form.teacherId  || ""} onChange={e => setForm({ ...form, teacherId:   e.target.value })}
-            options={[{ value: "", label: " Select Teacher " }, ...teachers.map(t => ({ value: t.id, label: t.name }))]} />
-         {err && <p style={{ color: "#dc2626", fontSize: 13 }}>{err}</p>}
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <Btn variant="ghost" onClick={closeModal}>Cancel</Btn>
-            <Btn onClick={saveCourse}>{form.id ? "Save Changes" : "Create Course"}</Btn>
-          </div>
-        </Modal>
-      )}
-
-     {modal === "institution" && (
-        <Modal title="Institution Branding" onClose={closeModal}>
-          <Input label="College Name" value={form.college || ""} onChange={e => setForm({ ...form, college: e.target.value })} />
-          <Input label="Department Name" value={form.department || ""} onChange={e => setForm({ ...form, department: e.target.value })} />
-          <Textarea label="Address" value={form.address || ""} onChange={e => setForm({ ...form, address: e.target.value })} />
-          <Input label="Website" value={form.website || ""} onChange={e => setForm({ ...form, website: e.target.value })} />
-          <Input label="Accreditation Details" value={form.accreditation || ""} onChange={e => setForm({ ...form, accreditation: e.target.value })} />
-          <Input label="College Logo URL" value={form.logoUrl || ""} onChange={e => setForm({ ...form, logoUrl: e.target.value })} />
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <Btn variant="ghost" onClick={closeModal}>Cancel</Btn>
-            <Btn onClick={saveInstitution}>Save Settings</Btn>
-          </div>
-        </Modal>
-      )}
-
-     {qrTarget && <QRModal title={qrTarget.title} code={qrTarget.code} quizId={qrTarget.quizId} description={qrTarget.description} onClose={() => setQrTarget(null)} />}
+      {modal === "course" && <Modal title="Create course" onClose={() => setModal(null)}>
+        <Input label="Course name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
+        <Textarea label="Description" value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} />
+        {err && <p style={{ color: "#dc2626" }}>{err}</p>}
+        <Btn disabled={saving} onClick={createCourse}>{saving ? "Creating..." : "Create course"}</Btn>
+      </Modal>}
     </div>
   );
 };
 
-//  TEACHER MODULE 
+//  TEACHER MODULE
 const TeacherApp = ({ db, setDb, user, onLogout }) => {
-  const saveCourse = async () => {
-    if (!form.name) return setErr("Course name is required.");
+  const [tab, setTab]     = useState("overview");
+  const [modal, setModal] = useState(null);
+  const [form, setForm]   = useState({ name: "", description: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-    try {
-      const courseData = {
-        organizationId: user.organizationId,
-        name: form.name,
-        description: form.description || "",
-        teacherId: user.id,
-        programId: user.programId || "",
-        joinCode: form.joinCode || genCode("CRS-"),
-        createdAt: form.createdAt || new Date().toISOString()
-      };
-
-      if (form.id) {
-        await setDoc(doc(firestore, "courses", form.id), courseData, { merge: true });
-        setDb(d => ({
-          ...d,
-          courses: d.courses.map(c => c.id === form.id ? { id: form.id, ...courseData } : c)
-        }));
-      } else {
-        const ref = await addDoc(collection(firestore, "courses"), courseData);
-        setDb(d => ({
-          ...d,
-          courses: [...d.courses, { id: ref.id, ...courseData }]
-        }));
-      }
-
-      setModal(null);
-      setErr("");
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-  const [tab, setTab]           = useState("overview");
-  const [modal, setModal]       = useState(null);
-  const [form, setForm]         = useState({});
-  const [err, setErr]           = useState("");
-  const [editingQuiz, setEditingQuiz] = useState(null);
-  const emptyQuestion = {
-    text: "", options: ["", "", "", ""], type: "single", correctAnswer: 0,
-    correctAnswers: [0], points: 1, negativeMarks: 0, partialMarking: false,
-    difficulty: "medium", bloomLevel: "understand", tags: "",
-    expectedAnswer: "", answerGuidelines: "", tolerance: 0, caseText: "", co: "", po: ""
-  };
-  const [questionForm, setQuestionForm] = useState(emptyQuestion);
-  const [editingQuestionId, setEditingQuestionId] = useState(null);
-  const [importPreview, setImportPreview] = useState([]);
-  const [importErrors, setImportErrors] = useState([]);
-  const [qrTarget, setQrTarget] = useState(null);
-  const [selectedQuizId, setSelectedQuizId] = useState("all");
-  const [resultSort, setResultSort] = useState("latest");
-  const [bankSearch, setBankSearch] = useState("");
-  const [bankDifficulty, setBankDifficulty] = useState("all");
-  const [bankBloom, setBankBloom] = useState("all");
-  const [bankType, setBankType] = useState("all");
-
-  const myCourses   = db.courses.filter(c => c.teacherId === user.id);
-  const myCourseIds = myCourses.map(c => c.id);
-  const myQuizzes   = db.quizzes.filter(q => myCourseIds.includes(q.courseId));
-  const myQuizIds   = myQuizzes.map(q => q.id);
-  const teacherAttempts = db.attempts.filter(a => myQuizIds.includes(a.quizId));
-  const institution = db.settings.find(item => item.type === "institution" || item.id === "institution" || item.id.endsWith("_institution")) || {};
-
+  const myCourses = db.courses.filter(course => course.teacherId === user.id);
+  const myCourseIds = myCourses.map(course => course.id);
+  const myQuizzes = db.quizzes.filter(quiz => myCourseIds.includes(quiz.courseId));
   const tabs = [
-   { id: "overview", label: "Overview",   icon: "" },
-   { id: "courses",  label: "My Courses", icon: "" },
-   { id: "quizzes",  label: "My Quizzes", icon: "" },
-   { id: "results",  label: "Results",    icon: "" },
-   { id: "questionBank", label: "Question Bank", icon: "" },
-   { id: "obe", label: "OBE Reports", icon: "" },
-   { id: "attendance", label: "Attendance", icon: "" },
-    ...(editingQuiz ? [{ id: "editor", label: "Quiz Editor", icon: "" }] : []),
+    { id: "overview", label: "Overview", icon: "" },
+    { id: "courses", label: "My Courses", icon: "" },
+    { id: "quizzes", label: "My Quizzes", icon: "" }
   ];
 
-  const openQuizModal = (data = {}) => {
-    setModal("quiz");
-    setForm(data.id ? { ...data } : { courseId: myCourseIds[0] || "", title: "", description: "" });
-    setErr("");
-  };
-
-  const saveQuiz = async () => {
-    if (!form.title || !form.courseId) return setErr("Title and course required.");
-
+  const createCourse = async () => {
+    if (!form.name.trim()) return setError("Course name is required.");
+    setSaving(true);
+    setError("");
     try {
-      const quizData = {
+      const course = {
         organizationId: user.organizationId,
-        title: form.title,
+        name: form.name.trim(),
         description: form.description || "",
-        courseId: form.courseId,
         teacherId: user.id,
-        college: user.college || "",
-        department: user.department || "",
-        facultyName: user.name || "",
-        designation: user.designation || "",
-        employeeId: user.employeeId || "",
-        logoUrl: form.logoUrl || user.logoUrl || "",
-        joinCode: form.joinCode || genCode("QZ-"),
-        questions: form.questions || [],
-        durationMinutes: Math.max(0, Number(form.durationMinutes) || 0),
-        hideIdentityOnScoreboard: Boolean(form.hideIdentityOnScoreboard),
-        secureMode: Boolean(form.secureMode),
-        maxViolations: Math.max(1, Number(form.maxViolations) || 3),
-        shuffleQuestions: Boolean(form.shuffleQuestions),
-        shuffleOptions: Boolean(form.shuffleOptions),
-        createdAt: form.createdAt || new Date().toISOString()
-      };
-
-      if (form.id) {
-        await setDoc(doc(firestore, "quizzes", form.id), quizData, { merge: true });
-        setDb(d => ({
-          ...d,
-          quizzes: d.quizzes.map(q => q.id === form.id ? { id: form.id, ...quizData } : q)
-        }));
-      } else {
-        const ref = await addDoc(collection(firestore, "quizzes"), quizData);
-        setDb(d => ({
-          ...d,
-          quizzes: [...d.quizzes, { id: ref.id, ...quizData }]
-        }));
-      }
-
-      setModal(null);
-      setErr("");
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const deleteQuiz = async (id) => {
-    if (!window.confirm("Delete this quiz?")) return;
-
-    try {
-      const relatedAttempts = db.attempts.filter(a => a.quizId === id);
-
-      await Promise.all([
-        deleteDoc(doc(firestore, "quizzes", id)),
-        ...relatedAttempts.map(a => deleteDoc(doc(firestore, "attempts", a.id)))
-      ]);
-
-      setDb(d => ({
-        ...d,
-        quizzes: d.quizzes.filter(q => q.id !== id),
-        attempts: d.attempts.filter(a => a.quizId !== id)
-      }));
-      if (editingQuiz?.id === id) { setEditingQuiz(null); setTab("quizzes"); }
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const duplicateQuiz = async (quiz) => {
-    try {
-      const quizData = {
-        ...quiz,
-        organizationId: user.organizationId,
-        title: `${quiz.title} (Copy)`,
-        joinCode: genCode("QZ-"),
-        questions: (quiz.questions || []).map(q => ({ ...q, id: genId() })),
+        joinCode: genCode("CRS-"),
         createdAt: new Date().toISOString()
       };
-      delete quizData.id;
-      const ref = await addDoc(collection(firestore, "quizzes"), quizData);
-      setDb(d => ({ ...d, quizzes: [...d.quizzes, { id: ref.id, ...quizData }] }));
-    } catch (error) {
-      alert(error.message);
+      const ref = await addDoc(collection(firestore, "courses"), course);
+      setDb(previous => ({ ...previous, courses: [...previous.courses, { id: ref.id, ...course }] }));
+      setModal(null);
+      setForm({ name: "", description: "" });
+    } catch (createError) {
+      setError(createError.message || "Unable to create the course.");
+    } finally {
+      setSaving(false);
     }
   };
-
-  const deleteTeacherCourse = async (course) => {
-    if (course.teacherId !== user.id) return;
-    if (!window.confirm(`Delete "${course.name}" and all enrollments, quizzes, and attempts?`)) return;
-
-    const relatedQuizzes = db.quizzes.filter(q => q.courseId === course.id);
-    const relatedQuizIds = relatedQuizzes.map(q => q.id);
-    const relatedEnrollments = db.enrollments.filter(e => e.courseId === course.id);
-    const relatedAttempts = db.attempts.filter(a => relatedQuizIds.includes(a.quizId));
-
-    try {
-      await Promise.all([
-        deleteDoc(doc(firestore, "courses", course.id)),
-        ...relatedQuizzes.map(q => deleteDoc(doc(firestore, "quizzes", q.id))),
-        ...relatedEnrollments.map(e => deleteDoc(doc(firestore, "enrollments", e.id))),
-        ...relatedAttempts.map(a => deleteDoc(doc(firestore, "attempts", a.id)))
-      ]);
-      setDb(d => ({
-        ...d,
-        courses: d.courses.filter(c => c.id !== course.id),
-        quizzes: d.quizzes.filter(q => q.courseId !== course.id),
-        enrollments: d.enrollments.filter(e => e.courseId !== course.id),
-        attempts: d.attempts.filter(a => !relatedQuizIds.includes(a.quizId))
-      }));
-    } catch (error) {
-      alert(error.message);
-    }
-  };
-
-  const openEditor = (quiz) => {
-    setEditingQuiz(quiz);
-    setTab("editor");
-    setQuestionForm(emptyQuestion);
-    setEditingQuestionId(null);
-    setImportPreview([]);
-    setImportErrors([]);
-    setErr("");
-  };
-
-  const saveQuestion = async () => {
-    const questionType = normalizeQuestionType(questionForm);
-    if (!questionForm.text) return setErr("Question text is required.");
-    if (["single", "multiple", "truefalse"].includes(questionType) && questionForm.options.some(o => !o)) return setErr("Fill all option fields.");
-    if (["fill", "numerical"].includes(questionType) && !String(questionForm.expectedAnswer || "").trim()) return setErr("Expected answer is required.");
-    if (["descriptive", "case-study"].includes(questionType) && !String(questionForm.answerGuidelines || "").trim()) return setErr("Answer guidelines are required.");
-    const normalizedQuestion = {
-      ...questionForm,
-      options: ["single", "multiple", "truefalse"].includes(questionType) ? questionForm.options : [],
-      type: questionType,
-      correctAnswer: questionType === "single" || questionType === "truefalse" ? Number(questionForm.correctAnswer) : Number(questionForm.correctAnswers[0] ?? 0),
-      correctAnswers: questionType === "single" || questionType === "truefalse"
-        ? [Number(questionForm.correctAnswer)]
-        : questionType === "multiple" ? [...new Set(questionForm.correctAnswers.map(Number))].sort() : [],
-      points: Math.max(0.01, Number(questionForm.points) || 1),
-      negativeMarks: Math.max(0, Number(questionForm.negativeMarks) || 0),
-      tolerance: Math.max(0, Number(questionForm.tolerance) || 0),
-      tags: String(questionForm.tags || "").split(",").map(tag => tag.trim()).filter(Boolean)
-    };
-    if (["single", "multiple", "truefalse"].includes(questionType) && !normalizedQuestion.correctAnswers.length) return setErr("Select at least one correct answer.");
-    const nextQuestions = editingQuestionId
-      ? (currentQuiz?.questions || []).map(q => q.id === editingQuestionId ? { ...q, ...normalizedQuestion } : q)
-      : [...(currentQuiz?.questions || []), { id: genId(), ...normalizedQuestion }];
-
-    try {
-      await updateDoc(doc(firestore, "quizzes", editingQuiz.id), {
-        questions: nextQuestions
-      });
-
-      setDb(d => ({
-        ...d,
-        quizzes: d.quizzes.map(q => q.id === editingQuiz.id ? { ...q, questions: nextQuestions } : q)
-      }));
-      setEditingQuiz(prev => ({ ...prev, questions: nextQuestions }));
-      setQuestionForm(emptyQuestion);
-      setEditingQuestionId(null);
-      setErr("");
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const editQuestion = (question) => {
-    setQuestionForm({
-      text: question.text,
-      options: [...question.options],
-      type: question.type || (normalizeCorrectAnswers(question).length > 1 ? "multiple" : "single"),
-      correctAnswer: normalizeCorrectAnswers(question)[0],
-      correctAnswers: normalizeCorrectAnswers(question),
-      points: Number(question.points) || 1,
-      negativeMarks: Number(question.negativeMarks) || 0,
-      partialMarking: Boolean(question.partialMarking),
-      difficulty: question.difficulty || "medium",
-      bloomLevel: question.bloomLevel || "understand",
-      tags: Array.isArray(question.tags) ? question.tags.join(", ") : question.tags || "",
-      expectedAnswer: question.expectedAnswer || "",
-      answerGuidelines: question.answerGuidelines || "",
-      tolerance: Number(question.tolerance) || 0,
-      caseText: question.caseText || "",
-      co: question.co || "",
-      po: question.po || ""
-    });
-    setEditingQuestionId(question.id);
-    setErr("");
-  };
-
-  const importQuestions = async () => {
-    if (!importPreview.length) return;
-    const nextQuestions = [...(currentQuiz?.questions || []), ...importPreview];
-    try {
-      await updateDoc(doc(firestore, "quizzes", editingQuiz.id), { questions: nextQuestions });
-      setDb(d => ({
-        ...d,
-        quizzes: d.quizzes.map(q => q.id === editingQuiz.id ? { ...q, questions: nextQuestions } : q)
-      }));
-      setEditingQuiz(prev => ({ ...prev, questions: nextQuestions }));
-      setImportPreview([]);
-      setImportErrors([]);
-    } catch (error) {
-      alert(error.message);
-    }
-  };
-
-  const deleteQuestion = async (qid) => {
-    const nextQuestions = (currentQuiz?.questions || []).filter(qq => qq.id !== qid);
-
-    try {
-      await updateDoc(doc(firestore, "quizzes", editingQuiz.id), {
-        questions: nextQuestions
-      });
-
-      setDb(d => ({
-        ...d,
-        quizzes: d.quizzes.map(q => q.id === editingQuiz.id ? { ...q, questions: nextQuestions } : q)
-      }));
-      setEditingQuiz(prev => ({ ...prev, questions: nextQuestions }));
-    } catch (err) {
-      alert(err.message);
-    }
-  };
-
-  const currentQuiz = editingQuiz ? db.quizzes.find(q => q.id === editingQuiz.id) : null;
-
-  //  Results helpers 
-  const filteredAttempts = selectedQuizId === "all"
-    ? teacherAttempts
-    : teacherAttempts.filter(a => a.quizId === selectedQuizId);
-
-  const deleteAttempt = async (attempt) => {
-    if (!window.confirm(`Delete the attempt by ${attempt.studentName || "this student"}?`)) return;
-    try {
-      await deleteDoc(doc(firestore, "attempts", attempt.id));
-      setDb(d => ({ ...d, attempts: d.attempts.filter(a => a.id !== attempt.id) }));
-    } catch (error) {
-      alert(error.message);
-    }
-  };
-
-  const getScorePercent = (attempt) => {
-    const quiz = db.quizzes.find(q => q.id === attempt.quizId);
-    if (!quiz || !quiz.questions.length) return 0;
-    const num = typeof attempt.score === "number" ? attempt.score : parseInt(attempt.score, 10);
-    const maximum = Number(attempt.maximumScore) || getQuizMaximumScore(quiz);
-    return maximum > 0 ? Math.round((num / maximum) * 100) : 0;
-  };
-
-  const getScoreColor = (pct) => {
-    if (pct >= 80) return { color: "#065f46", bg: "#d1fae5" };
-    if (pct >= 50) return { color: "#92400e", bg: "#fef3c7" };
-    return { color: "#991b1b", bg: "#fee2e2" };
-  };
-
-  const sortedAttempts = [...filteredAttempts].sort((a, b) => {
-    if (resultSort === "highest") return getScorePercent(b) - getScorePercent(a);
-    if (resultSort === "lowest") return getScorePercent(a) - getScorePercent(b);
-    if (resultSort === "nameAsc") return (a.studentName || "").localeCompare(b.studentName || "");
-    if (resultSort === "nameDesc") return (b.studentName || "").localeCompare(a.studentName || "");
-    if (resultSort === "oldest") return new Date(a.completedAt || 0) - new Date(b.completedAt || 0);
-    return new Date(b.completedAt || 0) - new Date(a.completedAt || 0);
-  });
-
-  const exportResults = () => {
-    const BOM  = "\uFEFF"; // UTF-8 BOM so Excel opens file correctly
-    const rows = [["Name", "USN", "Quiz", "Course", "Score", "Score %"]];
-    filteredAttempts.forEach(a => {
-      const quiz   = db.quizzes.find(q => q.id === a.quizId);
-      const course = db.courses.find(c => c.id === quiz?.courseId);
-      const pct    = getScorePercent(a);
-      const total  = Number(a.maximumScore) || (quiz ? getQuizMaximumScore(quiz) : "?");
-      const num    = typeof a.score === "number" ? a.score : parseInt(a.score, 10);
-      // "X out of Y" format  plain words that Excel will never misread as a date
-      const scoreCell = `${isNaN(num) ? "?" : num} out of ${total}`;
-      rows.push([
-        a.studentName || "",
-        a.studentUSN  || "",
-        quiz?.title   || "",
-        course?.name  || "",
-        scoreCell,
-        `${pct}%`,
-      ]);
-    });
-    const csv  = BOM + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement("a");
-    a.href = url; a.download = "quiz_results.csv"; a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const exportResultsPdf = () => {
-    const reportQuiz = selectedQuizId === "all" ? myQuizzes[0] : myQuizzes.find(q => q.id === selectedQuizId);
-    const reportCourse = db.courses.find(c => c.id === reportQuiz?.courseId);
-    const reportFaculty = db.users.find(item => item.id === reportQuiz?.teacherId) || user;
-    const reportInfo = getInstitutionInfo({ ...institution, ...reportFaculty }, { ...institution, ...reportCourse }, reportQuiz || {});
-    const rows = filteredAttempts.map((a, i) => {
-      const quiz = db.quizzes.find(q => q.id === a.quizId);
-      const course = db.courses.find(c => c.id === quiz?.courseId);
-      const pct = getScorePercent(a);
-      const total = Number(a.maximumScore) || (quiz ? getQuizMaximumScore(quiz) : "?");
-      const num = typeof a.score === "number" ? a.score : parseInt(a.score, 10);
-      return `
-        <tr>
-          <td>${i + 1}</td>
-          <td>${a.studentName || "-"}</td>
-          <td>${a.studentUSN || "-"}</td>
-          <td>${quiz?.title || "-"}</td>
-          <td>${course?.name || "-"}</td>
-          <td>${isNaN(num) ? "?" : num} / ${total}</td>
-          <td>${pct}%</td>
-        </tr>`;
-    }).join("");
-
-    const html = `
-      <html>
-        <head>
-          <title>Quiz Results</title>
-          <style>
-            body { font-family: Arial, sans-serif; padding: 24px; color: #111827; }
-            h1 { font-size: 22px; margin-bottom: 4px; }
-            p { color: #64748b; margin-top: 0; }
-            table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 12px; }
-            th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: left; }
-            th { background: #f8fafc; }
-          </style>
-        </head>
-        <body>
-          ${institutionHeaderHtml(reportInfo, "Student Result Sheet")}
-          <table>
-            <thead><tr><th>#</th><th>Name</th><th>USN</th><th>Quiz</th><th>Course</th><th>Score</th><th>Score %</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="7">No results available.</td></tr>'}</tbody>
-          </table>
-          <script>window.onload = () => window.print();</script>
-        </body>
-      </html>`;
-
-    const win = window.open("", "_blank");
-    if (!win) {
-      alert("Please allow popups to export PDF.");
-      return;
-    }
-    win.document.write(html);
-    win.document.close();
-  };
-
-  const printAttempt = (attempt) => {
-    const quiz = db.quizzes.find(q => q.id === attempt.quizId);
-    if (!quiz) return alert("The quiz for this attempt no longer exists.");
-    const course = db.courses.find(item => item.id === quiz.courseId);
-    const faculty = db.users.find(item => item.id === quiz.teacherId) || user;
-    const info = getInstitutionInfo({ ...institution, ...faculty }, { ...institution, ...course }, quiz);
-    const questionRows = quiz.questions.map((q, index) => {
-      const rawAnswer = attempt.answers?.[index];
-      const selected = Array.isArray(rawAnswer) ? rawAnswer : [rawAnswer];
-      const selectedText = isChoiceQuestion(q)
-        ? selected.filter(value => value !== undefined).map(value => (q.options || [])[Number(value)]).filter(Boolean).join(", ")
-        : String(rawAnswer || "");
-      const correctText = isChoiceQuestion(q)
-        ? normalizeCorrectAnswers(q).map(value => (q.options || [])[value]).filter(Boolean).join(", ")
-        : (q.expectedAnswer || q.answerGuidelines || "Manual evaluation required");
-      return `
-        <section>
-          ${q.caseText ? `<p><strong>Case:</strong> ${escapeHtml(q.caseText)}</p>` : ""}
-          <h3>Q${index + 1}. ${escapeHtml(q.text)}</h3>
-          <p><strong>Type:</strong> ${escapeHtml(questionTypeLabel(normalizeQuestionType(q)))} | <strong>Bloom:</strong> ${escapeHtml(q.bloomLevel || "-")} | <strong>Difficulty:</strong> ${escapeHtml(q.difficulty || "-")}</p>
-          <p><strong>Student answer:</strong> ${escapeHtml(selectedText || "Not answered")}</p>
-          <p><strong>${isChoiceQuestion(q) ? "Correct answer" : "Expected answer / guidelines"}:</strong> ${escapeHtml(correctText)}</p>
-        </section>`;
-    }).join("");
-    const win = window.open("", "_blank");
-    if (!win) return alert("Please allow popups to print the answer sheet.");
-    win.document.write(`
-      <html><head><title>${escapeHtml(quiz.title)} - Answer Sheet</title>
-      <style>
-        body{font-family:Arial,sans-serif;padding:32px;color:#111827} header{border-bottom:2px solid #111827;margin-bottom:24px}
-        section{break-inside:avoid;border-bottom:1px solid #e5e7eb;padding:10px 0} h3{font-size:15px;margin:0 0 8px}
-        p{font-size:13px;margin:4px 0}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-      </style></head><body>
-      ${institutionHeaderHtml(info, "Student Answer Sheet")}
-      <div class="meta" style="text-align:left">
-      <p><strong>Name:</strong> ${escapeHtml(attempt.studentName || "-")}</p>
-      <p><strong>USN:</strong> ${escapeHtml(attempt.studentUSN || "-")}</p>
-      <p><strong>Score:</strong> ${escapeHtml(attempt.score)} / ${escapeHtml(attempt.maximumScore || getQuizMaximumScore(quiz))}</p>
-      <p><strong>Submitted:</strong> ${escapeHtml(attempt.completedAt ? new Date(attempt.completedAt).toLocaleString() : "-")}</p>
-      </div>${questionRows}<script>window.onload=()=>window.print()</script></body></html>`);
-    win.document.close();
-  };
-
-  // Per-quiz summary cards for the results header
-  const quizSummaries = myQuizzes.map(q => {
-    const attempts = teacherAttempts.filter(a => a.quizId === q.id);
-    const avg = attempts.length
-      ? Math.round(attempts.reduce((s, a) => s + getScorePercent(a), 0) / attempts.length)
-      : null;
-    return { quiz: q, attempts, avg };
-  }).filter(s => s.attempts.length > 0);
-
-  const questionBank = myQuizzes.flatMap(quiz => (quiz.questions || []).map(question => {
-    const course = db.courses.find(item => item.id === quiz.courseId);
-    return { ...question, sourceQuizId: quiz.id, sourceQuizTitle: quiz.title, sourceCourseName: course?.name || "" };
-  }));
-  const filteredQuestionBank = questionBank.filter(question => {
-    const text = `${question.text} ${question.sourceQuizTitle} ${question.sourceCourseName} ${Array.isArray(question.tags) ? question.tags.join(" ") : question.tags || ""}`.toLowerCase();
-    return (!bankSearch.trim() || text.includes(bankSearch.trim().toLowerCase())) &&
-      (bankDifficulty === "all" || (question.difficulty || "medium") === bankDifficulty) &&
-      (bankBloom === "all" || (question.bloomLevel || "understand") === bankBloom) &&
-      (bankType === "all" || normalizeQuestionType(question) === bankType);
-  });
-  const bloomLevels = ["remember", "understand", "apply", "analyze", "evaluate", "create"];
-  const difficultyLevels = ["easy", "medium", "difficult"];
-  const getQuestionPerformance = (quiz, questionIndex) => {
-    const attempts = teacherAttempts.filter(item => item.quizId === quiz.id);
-    if (!attempts.length) return null;
-    const question = quiz.questions?.[questionIndex];
-    const scored = attempts.map(attempt => scoreQuestion(question, attempt.answers?.[questionIndex]));
-    const max = Number(question?.points) || 1;
-    const avg = scored.reduce((sum, value) => sum + value, 0) / attempts.length;
-    return Math.round((avg / max) * 100);
-  };
-  const classifyDifficultyFromPerformance = (pct, fallback) => {
-    if (pct === null || pct === undefined) return fallback || "medium";
-    if (pct >= 75) return "easy";
-    if (pct >= 45) return "medium";
-    return "difficult";
-  };
-  const getOutcomeRows = (field) => {
-    const rows = {};
-    myQuizzes.forEach(quiz => (quiz.questions || []).forEach((question, index) => {
-      const key = String(question[field] || "Unmapped").trim() || "Unmapped";
-      const performance = getQuestionPerformance(quiz, index);
-      if (!rows[key]) rows[key] = { key, count: 0, scores: [] };
-      rows[key].count += 1;
-      if (performance !== null) rows[key].scores.push(performance);
-    }));
-    return Object.values(rows).map(row => ({
-      ...row,
-      attainment: row.scores.length ? Math.round(row.scores.reduce((sum, value) => sum + value, 0) / row.scores.length) : null
-    })).sort((a, b) => a.key.localeCompare(b.key));
-  };
-  const reuseQuestionInCurrentQuiz = async (question) => {
-    if (!currentQuiz) return alert("Open a quiz in the editor before reusing a question.");
-    const cleanQuestion = { ...question, id: genId() };
-    delete cleanQuestion.sourceQuizId;
-    delete cleanQuestion.sourceQuizTitle;
-    delete cleanQuestion.sourceCourseName;
-    const nextQuestions = [...(currentQuiz.questions || []), cleanQuestion];
-    await updateDoc(doc(firestore, "quizzes", currentQuiz.id), { questions: nextQuestions });
-    setDb(d => ({ ...d, quizzes: d.quizzes.map(q => q.id === currentQuiz.id ? { ...q, questions: nextQuestions } : q) }));
-    setEditingQuiz(prev => ({ ...prev, questions: nextQuestions }));
-    alert("Question added to the open quiz.");
-  };
-  const attendanceRows = myCourses.flatMap(course => {
-    const enrollments = db.enrollments.filter(item => item.courseId === course.id);
-    const courseQuizzes = myQuizzes.filter(quiz => quiz.courseId === course.id);
-    return enrollments.map(enrollment => {
-      const student = db.users.find(item => item.id === enrollment.studentId);
-      const attempts = teacherAttempts.filter(attempt => courseQuizzes.some(quiz => quiz.id === attempt.quizId) && attempt.studentId === enrollment.studentId);
-      return { course, enrollment, student, attempts };
-    });
-  });
 
   return (
     <div style={{ display: "flex" }}>
-      <Sidebar user={user} activeTab={tab} setTab={t => { setTab(t); if (!["editor", "questionBank"].includes(t)) setEditingQuiz(null); }} tabs={tabs} onLogout={onLogout} />
+      <Sidebar user={user} activeTab={tab} setTab={setTab} tabs={tabs} onLogout={onLogout} />
       <main style={{ flex: 1, padding: 32, background: "#f8fafc", minHeight: "100vh" }}>
 
        {tab === "overview" && (
           <>
-            <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Welcome, {user.name.split(" ")[0]} </h2>
+            <h2 style={{ margin: "0 0 24px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Welcome, {String(user.name || "Faculty").split(" ")[0]}</h2>
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 32 }}>
-              <Stat icon="" label="My Courses"     value={myCourses.length}      color="#2563eb" />
-              <Stat icon="" label="My Quizzes"     value={myQuizzes.length}      color="#7c3aed" />
-              <Stat icon="" label="Total Attempts" value={teacherAttempts.length} color="#059669" />
+              <Stat label="My Courses" value={myCourses.length} color="#2563eb" />
+              <Stat label="My Quizzes" value={myQuizzes.length} color="#7c3aed" />
             </div>
-            <Card>
-              <h3 style={{ margin: "0 0 8px", fontWeight: 700 }}>Share Course Access via QR</h3>
-              <p style={{ color: "#64748b", fontSize: 14, margin: "0 0 16px" }}>Go to <strong>My Courses</strong> or <strong>My Quizzes</strong> to generate QR codes. Students must scan or enter the code to join.</p>
-              <div style={{ display: "flex", gap: 10 }}>
-                <Btn onClick={() => setTab("courses")} variant="outline">My Courses </Btn>
-                <Btn onClick={() => { setTab("quizzes"); openQuizModal(); }}>+ New Quiz</Btn>
-              </div>
-            </Card>
           </>
         )}
-
-       {tab === "courses" && (
-  <>
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        marginBottom: 16
-      }}
-    >
-      <h2>My Courses</h2>
-
-      <Btn
-        onClick={() => {
-          setForm({
-            title: "",
-            code: ""
-          });
-          setModal("course");
-        }}
-      >
-        + New Course
-      </Btn>
-    </div>
-
-    <Card>
-     {myCourses.length === 0 ? (
-        <div
-  style={{
-    textAlign: "center",
-    padding: "40px",
-    color: "#64748b"
-  }}
->
-  No courses assigned yet.
-</div>
-      ) : (
-        myCourses.map(course => (
-          <div key={course.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 0", borderBottom: "1px solid #e2e8f0" }}>
-            <div>
-              <div style={{ fontWeight: 700 }}>{course.name}</div>
-              <div style={{ color: "#64748b", fontSize: 13 }}>{course.description}</div>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <Btn size="sm" variant="ghost" onClick={() => { setForm({ ...course }); setModal("course"); }}>Edit</Btn>
-              <Btn size="sm" variant="danger" onClick={() => deleteTeacherCourse(course)}>Delete</Btn>
-            </div>
-          </div>
-        ))
-      )}
-    </Card>
-  </>
-)}
-
-       {tab === "quizzes" && (
+        {tab === "courses" && (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <h2 style={{ margin: 0, fontWeight: 800, fontSize: 26, color: "#0f172a" }}>My Quizzes</h2>
-              <Btn onClick={() => openQuizModal()}>+ New Quiz</Btn>
+              <h2 style={{ margin: 0 }}>My Courses</h2>
+              <Btn onClick={() => { setForm({ name: "", description: "" }); setModal("course"); }}>+ New Course</Btn>
             </div>
-           {myQuizzes.length === 0
-              ? <Card><p style={{ color: "#94a3b8", textAlign: "center" }}>No quizzes yet. Click "+ New Quiz".</p></Card>
-              : <div style={{ display: "grid", gap: 14 }}>
-               {myQuizzes.map(q => {
-                  const course   = db.courses.find(c => c.id === q.courseId);
-                  const attempts = db.attempts.filter(a => a.quizId === q.id);
-                  return (
-                    <Card key={q.id}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontWeight: 700, fontSize: 16, color: "#1e293b" }}>{q.title}</div>
-                          <div style={{ fontSize: 13, color: "#64748b", marginTop: 2 }}>{q.description}</div>
-                          <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 8, display: "flex", gap: 12, alignItems: "center" }}>
-                            <span> {course?.name}</span>
-                            <span> {q.questions.length} questions</span>
-                            <span> {attempts.length} attempts</span>
-                          <span style={{ background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 6, padding: "2px 8px", fontWeight: 700, color: "#475569" }}>Timed QR access</span>
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", gap: 8 }}>
-                          <Btn size="sm" variant="purple" onClick={() => setQrTarget({ title: q.title, quizId: q.id, description: `Share this temporary QR so students can access "${q.title}"` })}> QR</Btn>
-                          <Btn size="sm" variant="outline" onClick={() => openEditor(q)}> Questions</Btn>
-                          <Btn size="sm" variant="ghost"   onClick={() => openQuizModal(q)}>Edit</Btn>
-                          <Btn size="sm" variant="success" onClick={() => duplicateQuiz(q)}>Duplicate</Btn>
-                          <Btn size="sm" variant="danger"  onClick={() => deleteQuiz(q.id)}>Delete</Btn>
-                        </div>
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            }
+            {myCourses.length === 0 ? <Card>No courses assigned yet.</Card> : <div style={{ display: "grid", gap: 12 }}>{myCourses.map(course => (
+              <Card key={course.id}>
+                <div style={{ fontWeight: 700 }}>{course.name}</div>
+                <div style={{ color: "#64748b", fontSize: 13 }}>{course.description}</div>
+                {course.joinCode && <div style={{ marginTop: 8, fontFamily: "monospace", fontWeight: 700 }}>{course.joinCode}</div>}
+              </Card>
+            ))}</div>}
           </>
         )}
-
-       {tab === "editor" && currentQuiz && (
+        {tab === "quizzes" && (
           <>
-            <button onClick={() => { setTab("quizzes"); setEditingQuiz(null); }} style={{ background: "none", border: "none", color: "#2563eb", cursor: "pointer", fontWeight: 600, padding: 0, fontSize: 14, marginBottom: 12 }}> Back to Quizzes</button>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
-              <div>
-                <h2 style={{ margin: "0 0 4px", fontWeight: 800, fontSize: 24, color: "#0f172a" }}> {currentQuiz.title}</h2>
-                <p style={{ margin: 0, color: "#64748b", fontSize: 14 }}>{currentQuiz.questions.length} question{currentQuiz.questions.length !== 1 ? "s" : ""} added</p>
-              </div>
-              <Btn variant="purple" size="sm" onClick={() => setQrTarget({ title: currentQuiz.title, quizId: currentQuiz.id, description: `Share this temporary QR so students can access "${currentQuiz.title}"` })}> QR Code</Btn>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 24 }}>
-              <Card>
-                <h3 style={{ margin: "0 0 16px", fontWeight: 700, fontSize: 15 }}>{editingQuestionId ? "Edit Question" : "Add New Question"}</h3>
-                <Select label="Question Type" value={questionForm.type} onChange={e => {
-                  const type = e.target.value;
-                  const defaults = type === "truefalse"
-                    ? { options: ["True", "False", "Cannot be determined", "None of the above"], correctAnswer: 0, correctAnswers: [0] }
-                    : {};
-                  setQuestionForm({ ...questionForm, ...defaults, type, correctAnswers: type === "single" || type === "truefalse" ? [questionForm.correctAnswer] : questionForm.correctAnswers });
-                }} options={[
-                  { value: "single", label: "Single correct MCQ" },
-                  { value: "multiple", label: "Multiple correct MCQ" },
-                  { value: "truefalse", label: "True/False" },
-                  { value: "fill", label: "Fill in the Blank" },
-                  { value: "numerical", label: "Numerical" },
-                  { value: "descriptive", label: "Descriptive" },
-                  { value: "case-study", label: "Case Study" }
-                ]} />
-                {questionForm.type === "case-study" && <Textarea label="Case Text" value={questionForm.caseText || ""} onChange={e => setQuestionForm({ ...questionForm, caseText: e.target.value })} placeholder="Enter the case passage or scenario..." />}
-                <Textarea label="Question Text" value={questionForm.text} onChange={e => setQuestionForm({ ...questionForm, text: e.target.value })} placeholder="Enter your question..." />
-               {["single", "multiple", "truefalse"].includes(questionForm.type) && [0,1,2,3].map(i => (
-                  <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                    <input
-                      type={questionForm.type === "multiple" ? "checkbox" : "radio"}
-                      name="correct"
-                      checked={questionForm.type === "multiple" ? questionForm.correctAnswers.includes(i) : questionForm.correctAnswer === i}
-                      onChange={() => {
-                        if (questionForm.type === "single") {
-                          setQuestionForm({ ...questionForm, correctAnswer: i, correctAnswers: [i] });
-                        } else {
-                          const selected = questionForm.correctAnswers.includes(i)
-                            ? questionForm.correctAnswers.filter(value => value !== i)
-                            : [...questionForm.correctAnswers, i];
-                          setQuestionForm({ ...questionForm, correctAnswers: selected });
-                        }
-                      }}
-                      style={{ accentColor: "#059669", width: 16, height: 16 }}
-                    />
-                    <input value={questionForm.options[i]} onChange={e => { const opts = [...questionForm.options]; opts[i] = e.target.value; setQuestionForm({ ...questionForm, options: opts }); }} placeholder={`Option ${String.fromCharCode(65+i)}`}
-                      style={{ flex: 1, padding: "7px 10px", border: "1.5px solid #d1d5db", borderRadius: 8, fontSize: 13, fontFamily: "inherit" }} />
-                  </div>
-                ))}
-                {["fill", "numerical"].includes(questionForm.type) && <Input label={questionForm.type === "numerical" ? "Expected Numerical Answer" : "Expected Answer"} value={questionForm.expectedAnswer || ""} onChange={e => setQuestionForm({ ...questionForm, expectedAnswer: e.target.value })} />}
-                {questionForm.type === "numerical" && <Input label="Tolerance (+/-)" type="number" min="0" step="0.01" value={questionForm.tolerance || 0} onChange={e => setQuestionForm({ ...questionForm, tolerance: e.target.value })} />}
-                {["descriptive", "case-study"].includes(questionForm.type) && <Textarea label="Answer Guidelines / Rubric" value={questionForm.answerGuidelines || ""} onChange={e => setQuestionForm({ ...questionForm, answerGuidelines: e.target.value })} placeholder="Mention key points expected in the answer..." />}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <Input label="Marks" type="number" min="0.01" step="0.25" value={questionForm.points} onChange={e => setQuestionForm({ ...questionForm, points: e.target.value })} />
-                  <Input label="Negative Marks" type="number" min="0" step="0.25" value={questionForm.negativeMarks} onChange={e => setQuestionForm({ ...questionForm, negativeMarks: e.target.value })} />
-                </div>
-                <Select label="Difficulty" value={questionForm.difficulty} onChange={e => setQuestionForm({ ...questionForm, difficulty: e.target.value })} options={["easy", "medium", "difficult"].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }))} />
-                <Select label="Bloom's Taxonomy" value={questionForm.bloomLevel} onChange={e => setQuestionForm({ ...questionForm, bloomLevel: e.target.value })} options={["remember", "understand", "apply", "analyze", "evaluate", "create"].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) }))} />
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <Input label="Course Outcome (CO)" value={questionForm.co || ""} onChange={e => setQuestionForm({ ...questionForm, co: e.target.value })} placeholder="e.g. CO1" />
-                  <Input label="Program Outcome (PO)" value={questionForm.po || ""} onChange={e => setQuestionForm({ ...questionForm, po: e.target.value })} placeholder="e.g. PO2" />
-                </div>
-                <Input label="Tags (comma separated)" value={questionForm.tags} onChange={e => setQuestionForm({ ...questionForm, tags: e.target.value })} />
-                {questionForm.type === "multiple" && <label style={{ display: "flex", gap: 8, marginBottom: 12, fontSize: 13 }}>
-                  <input type="checkbox" checked={questionForm.partialMarking} onChange={e => setQuestionForm({ ...questionForm, partialMarking: e.target.checked })} />
-                  Enable partial marking
-                </label>}
-               {err && <p style={{ color: "#dc2626", fontSize: 13, margin: "0 0 10px" }}>{err}</p>}
-                <div style={{ display: "flex", gap: 8 }}>
-                  <Btn onClick={saveQuestion} variant="success">{editingQuestionId ? "Save Question" : "+ Add Question"}</Btn>
-                  {editingQuestionId && <Btn variant="ghost" onClick={() => { setEditingQuestionId(null); setQuestionForm(emptyQuestion); }}>Cancel</Btn>}
-                </div>                <div style={{ borderTop: "1px solid #e2e8f0", marginTop: 22, paddingTop: 18 }}>
-                  <h3 style={{ margin: "0 0 8px", fontSize: 15 }}>AI Question Generator</h3>
-                  <p style={{ fontSize: 11, color: "#64748b" }}>AI generation is currently unavailable because the production API secret has not been configured. Manual question creation remains available.</p>
-                  {importErrors.map(message => <p key={message} style={{ color: "#dc2626", fontSize: 12 }}>{message}</p>)}
-                  {importPreview.length > 0 && (
-                    <div style={{ marginTop: 12 }}>
-                      <p style={{ fontSize: 13, fontWeight: 700 }}>{importPreview.length} question(s) ready to save.</p>
-                      <div style={{ maxHeight: 180, overflow: "auto", background: "#f8fafc", padding: 10, borderRadius: 8 }}>
-                        {importPreview.map((q, index) => <div key={q.id} style={{ fontSize: 12, marginBottom: 8 }}><strong>Q{index + 1}.</strong> {q.text}</div>)}
-                      </div>
-                      <Btn size="sm" onClick={importQuestions} style={{ marginTop: 10 }}>Save AI Questions</Btn>
-                    </div>
-                  )}
-                </div>
-              </Card>
-
-              <div>
-                <h3 style={{ margin: "0 0 16px", fontWeight: 700, fontSize: 15 }}>Questions ({currentQuiz.questions.length})</h3>
-               {currentQuiz.questions.length === 0
-                  ? <Card><p style={{ color: "#94a3b8", textAlign: "center", margin: 0 }}>No questions yet.</p></Card>
-                  : currentQuiz.questions.map((q, i) => (
-                    <Card key={q.id} style={{ marginBottom: 12, padding: "14px 16px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                        <div style={{ flex: 1 }}>
-                          <div style={{ fontSize: 11, color: "#64748b", fontWeight: 700, marginBottom: 5 }}>{questionTypeLabel(normalizeQuestionType(q))}</div>
-                          {q.caseText && <div style={{ fontSize: 13, background: "#f8fafc", padding: 8, borderRadius: 6, marginBottom: 8 }}>{q.caseText}</div>}
-                          <div style={{ fontWeight: 700, fontSize: 14, color: "#1e293b", marginBottom: 8 }}>Q{i+1}. {q.text}</div>
-                         {isChoiceQuestion(q) && (q.options || []).map((opt, oi) => {
-                            const isCorrect = normalizeCorrectAnswers(q).includes(oi);
-                            return <div key={oi} style={{ fontSize: 13, padding: "4px 8px", borderRadius: 6, marginBottom: 4, background: isCorrect ? "#d1fae5" : "#f8fafc", color: isCorrect ? "#065f46" : "#475569", fontWeight: isCorrect ? 700 : 400 }}>
-                             {String.fromCharCode(65+oi)}. {opt}{isCorrect ? " (Correct)" : ""}
-                            </div>
-                          })}
-                          {!isChoiceQuestion(q) && <div style={{ fontSize: 13, color: "#475569", background: "#f8fafc", padding: 8, borderRadius: 6 }}>
-                            {q.expectedAnswer ? `Expected: ${q.expectedAnswer}` : `Guidelines: ${q.answerGuidelines || "Manual evaluation required"}`}
-                          </div>}
-                          <div style={{ fontSize: 11, color: "#64748b", marginTop: 6 }}>{q.difficulty || "medium"} | {q.bloomLevel || "understand"} | {q.points || 1} mark(s)</div>
-                        </div>
-                        <div style={{ display: "flex", gap: 6, marginLeft: 8 }}>
-                          <Btn size="sm" variant="ghost" onClick={() => editQuestion(q)}>Edit</Btn>
-                          <Btn size="sm" variant="danger" onClick={() => deleteQuestion(q.id)}>Delete</Btn>
-                        </div>
-                      </div>
-                    </Card>
-                  ))
-                }
-              </div>
-            </div>
+            <h2 style={{ margin: "0 0 24px" }}>My Quizzes</h2>
+            {myQuizzes.length === 0 ? <Card>No quizzes available yet.</Card> : <div style={{ display: "grid", gap: 12 }}>{myQuizzes.map(quiz => (
+              <Card key={quiz.id}><div style={{ fontWeight: 700 }}>{quiz.title}</div><div style={{ color: "#64748b", fontSize: 13 }}>{quiz.description}</div></Card>
+            ))}</div>}
           </>
         )}
-
-       {tab === "questionBank" && (
-          <>
-            <h2 style={{ margin: "0 0 6px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>Intelligent Question Bank</h2>
-            <p style={{ margin: "0 0 20px", color: "#64748b" }}>Subject, unit, difficulty, Bloom level, and tag metadata from all your quizzes in one reusable bank.</p>
-            <Card style={{ marginBottom: 16 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", gap: 10 }}>
-                <Input label="Search" value={bankSearch} onChange={e => setBankSearch(e.target.value)} placeholder="Search question, quiz, course, or tag" />
-                <Select label="Difficulty" value={bankDifficulty} onChange={e => setBankDifficulty(e.target.value)} options={[{ value: "all", label: "All" }, ...difficultyLevels.map(level => ({ value: level, label: level }))]} />
-                <Select label="Bloom" value={bankBloom} onChange={e => setBankBloom(e.target.value)} options={[{ value: "all", label: "All" }, ...bloomLevels.map(level => ({ value: level, label: level }))]} />
-                <Select label="Type" value={bankType} onChange={e => setBankType(e.target.value)} options={[{ value: "all", label: "All" }, ...["single", "multiple", "truefalse", "fill", "numerical", "descriptive", "case-study"].map(type => ({ value: type, label: questionTypeLabel(type) }))]} />
-              </div>
-            </Card>
-            <Card style={{ padding: 0, overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr style={{ background: "#f8fafc" }}>
-                  {["Question", "Type", "Source", "Difficulty", "Bloom", "Tags", "Action"].map(label => <th key={label} style={{ padding: 10, textAlign: "left" }}>{label}</th>)}
-                </tr></thead>
-                <tbody>
-                  {filteredQuestionBank.length === 0 ? <tr><td colSpan="7" style={{ padding: 18, color: "#94a3b8", textAlign: "center" }}>No matching questions in the bank.</td></tr> : filteredQuestionBank.map(question => (
-                    <tr key={`${question.sourceQuizId}-${question.id}`} style={{ borderTop: "1px solid #e2e8f0" }}>
-                      <td style={{ padding: 10, fontWeight: 600, color: "#1e293b" }}>{question.text}</td>
-                      <td style={{ padding: 10 }}>{questionTypeLabel(normalizeQuestionType(question))}</td>
-                      <td style={{ padding: 10, color: "#64748b" }}>{question.sourceCourseName} / {question.sourceQuizTitle}</td>
-                      <td style={{ padding: 10 }}>{question.difficulty || "medium"}</td>
-                      <td style={{ padding: 10 }}>{question.bloomLevel || "understand"}</td>
-                      <td style={{ padding: 10 }}>{Array.isArray(question.tags) ? question.tags.join(", ") : question.tags || "-"}</td>
-                      <td style={{ padding: 10 }}><Btn size="sm" variant="outline" onClick={() => reuseQuestionInCurrentQuiz(question)}>Reuse</Btn></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Card>
-          </>
-        )}
-
-       {tab === "obe" && (
-          <>
-            <h2 style={{ margin: "0 0 6px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>OBE & Bloom Reports</h2>
-            <p style={{ margin: "0 0 20px", color: "#64748b" }}>Bloom distribution, difficulty distribution, and performance-based difficulty classification for accreditation review.</p>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16, marginBottom: 20 }}>
-              <Card>
-                <h3 style={{ margin: "0 0 12px" }}>Bloom Taxonomy Mapping</h3>
-                {bloomLevels.map(level => {
-                  const count = questionBank.filter(question => (question.bloomLevel || "understand") === level).length;
-                  return <div key={level} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #f1f5f9" }}><span>{level}</span><strong>{count}</strong></div>;
-                })}
-              </Card>
-              <Card>
-                <h3 style={{ margin: "0 0 12px" }}>Difficulty Classification</h3>
-                {difficultyLevels.map(level => {
-                  const count = questionBank.filter(question => (question.difficulty || "medium") === level).length;
-                  return <div key={level} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid #f1f5f9" }}><span>{level}</span><strong>{count}</strong></div>;
-                })}
-              </Card>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 16, marginBottom: 20 }}>
-              <Card>
-                <h3 style={{ margin: "0 0 12px" }}>CO Attainment</h3>
-                {getOutcomeRows("co").map(row => <div key={row.key} style={{ display: "grid", gridTemplateColumns: "1fr 70px 90px", padding: "6px 0", borderBottom: "1px solid #f1f5f9" }}>
-                  <span>{row.key}</span><strong>{row.count} Qs</strong><span>{row.attainment === null ? "No data" : `${row.attainment}%`}</span>
-                </div>)}
-              </Card>
-              <Card>
-                <h3 style={{ margin: "0 0 12px" }}>PO Attainment</h3>
-                {getOutcomeRows("po").map(row => <div key={row.key} style={{ display: "grid", gridTemplateColumns: "1fr 70px 90px", padding: "6px 0", borderBottom: "1px solid #f1f5f9" }}>
-                  <span>{row.key}</span><strong>{row.count} Qs</strong><span>{row.attainment === null ? "No data" : `${row.attainment}%`}</span>
-                </div>)}
-              </Card>
-            </div>
-            <Card style={{ padding: 0, overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr style={{ background: "#f8fafc" }}>
-                  {["Quiz", "Question", "CO", "PO", "Bloom", "Set Difficulty", "Performance", "AI/Performance Difficulty"].map(label => <th key={label} style={{ padding: 10, textAlign: "left" }}>{label}</th>)}
-                </tr></thead>
-                <tbody>
-                  {myQuizzes.flatMap(quiz => (quiz.questions || []).map((question, index) => {
-                    const performance = getQuestionPerformance(quiz, index);
-                    return <tr key={`${quiz.id}-${question.id || index}`} style={{ borderTop: "1px solid #e2e8f0" }}>
-                      <td style={{ padding: 10 }}>{quiz.title}</td>
-                      <td style={{ padding: 10 }}>{question.text}</td>
-                      <td style={{ padding: 10 }}>{question.co || "-"}</td>
-                      <td style={{ padding: 10 }}>{question.po || "-"}</td>
-                      <td style={{ padding: 10 }}>{question.bloomLevel || "understand"}</td>
-                      <td style={{ padding: 10 }}>{question.difficulty || "medium"}</td>
-                      <td style={{ padding: 10 }}>{performance === null ? "No attempts" : `${performance}% avg`}</td>
-                      <td style={{ padding: 10, fontWeight: 700 }}>{classifyDifficultyFromPerformance(performance, question.difficulty)}</td>
-                    </tr>;
-                  }))}
-                </tbody>
-              </table>
-            </Card>
-          </>
-        )}
-
-       {tab === "attendance" && (
-          <>
-            <h2 style={{ margin: "0 0 6px", fontWeight: 800, fontSize: 26, color: "#0f172a" }}>QR Attendance</h2>
-            <p style={{ margin: "0 0 20px", color: "#64748b" }}>Course QR joins and quiz attempts are treated as attendance evidence with timestamps.</p>
-            <Card style={{ padding: 0, overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr style={{ background: "#f8fafc" }}>
-                  {["Course", "Student", "USN", "Joined", "Quiz Attempts", "Last Activity"].map(label => <th key={label} style={{ padding: 10, textAlign: "left" }}>{label}</th>)}
-                </tr></thead>
-                <tbody>
-                  {attendanceRows.length === 0 ? <tr><td colSpan="6" style={{ padding: 18, color: "#94a3b8", textAlign: "center" }}>No QR attendance records yet.</td></tr> : attendanceRows.map(row => {
-                    const latest = row.attempts.map(item => item.completedAt).filter(Boolean).sort().pop();
-                    return <tr key={row.enrollment.id} style={{ borderTop: "1px solid #e2e8f0" }}>
-                      <td style={{ padding: 10 }}>{row.course.name}</td>
-                      <td style={{ padding: 10 }}>{row.student?.name || row.enrollment.studentName || "-"}</td>
-                      <td style={{ padding: 10 }}>{row.student?.usn || row.enrollment.studentUSN || "-"}</td>
-                      <td style={{ padding: 10 }}>{row.enrollment.createdAt ? new Date(row.enrollment.createdAt).toLocaleString() : "-"}</td>
-                      <td style={{ padding: 10 }}>{row.attempts.length}</td>
-                      <td style={{ padding: 10 }}>{latest ? new Date(latest).toLocaleString() : "-"}</td>
-                    </tr>;
-                  })}
-                </tbody>
-              </table>
-            </Card>
-          </>
-        )}
-
-       {/*  Results Tab  */}
-       {tab === "results" && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-              <h2 style={{ margin: 0, fontWeight: 800, fontSize: 26, color: "#0f172a" }}> Student Results</h2>
-              <div style={{ display: "flex", gap: 8 }}><Btn variant="success" onClick={exportResults}>Export CSV</Btn><Btn variant="outline" onClick={exportResultsPdf}>Export PDF</Btn></div>
-            </div>
-
-           {/* Summary cards per quiz */}
-           {quizSummaries.length > 0 && (
-              <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 28 }}>
-               {quizSummaries.map(({ quiz, attempts, avg }) => (
-                  <div
-                    key={quiz.id}
-                    onClick={() => setSelectedQuizId(selectedQuizId === quiz.id ? "all" : quiz.id)}
-                    style={{ flex: "1 1 160px", minWidth: 160, background: selectedQuizId === quiz.id ? "#eff6ff" : "#fff", border: selectedQuizId === quiz.id ? "2px solid #2563eb" : "1.5px solid #e2e8f0", borderRadius: 12, padding: "14px 18px", cursor: "pointer", transition: "all .15s" }}
-                  >
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#1e293b", marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{quiz.title}</div>
-                    <div style={{ fontSize: 22, fontWeight: 800, color: "#2563eb", lineHeight: 1 }}>{attempts.length}</div>
-                    <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>attempt{attempts.length !== 1 ? "s" : ""}{avg !== null ? `  Avg ${avg}%` : ""}</div>
-                  </div>
-                ))}
-               {selectedQuizId !== "all" && (
-                  <div onClick={() => setSelectedQuizId("all")} style={{ flex: "0 0 auto", display: "flex", alignItems: "center", padding: "0 16px", background: "#f1f5f9", border: "1.5px solid #e2e8f0", borderRadius: 12, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#475569" }}>
-                    Show All
-                  </div>
-                )}
-              </div>
-            )}
-
-            {selectedQuizId !== "all" && (() => {
-              const scoreboardQuiz = myQuizzes.find(q => q.id === selectedQuizId);
-              const leaders = teacherAttempts
-                .filter(a => a.quizId === selectedQuizId)
-                .sort((a, b) => getScorePercent(b) - getScorePercent(a) || (Number(a.timeTakenSeconds) || 999999) - (Number(b.timeTakenSeconds) || 999999))
-                .slice(0, 10);
-              return (
-                <Card style={{ marginBottom: 20 }}>
-                  <h3 style={{ margin: "0 0 12px" }}>Live Leaderboard: {scoreboardQuiz?.title}</h3>
-                  {leaders.length === 0 ? <p style={{ color: "#64748b" }}>Waiting for submissions...</p> : leaders.map((attempt, index) => (
-                    <div key={attempt.id} style={{ display: "grid", gridTemplateColumns: "60px 1fr 90px 100px 150px", padding: "8px 0", borderBottom: "1px solid #f1f5f9", gap: 8 }}>
-                      <strong>#{index + 1}</strong>
-                      <span>{scoreboardQuiz?.hideIdentityOnScoreboard ? `Student ${index + 1}` : attempt.studentName}</span>
-                      <strong>{getScorePercent(attempt)}%</strong>
-                      <span>{attempt.timeTakenSeconds ? formatDuration(attempt.timeTakenSeconds) : "-"}</span>
-                      <span style={{ color: "#64748b", fontSize: 12 }}>{attempt.completedAt ? new Date(attempt.completedAt).toLocaleTimeString() : "Live"}</span>
-                    </div>
-                  ))}
-                </Card>
-              );
-            })()}
-
-           {/* Filter bar */}
-            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
-              <label style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>Filter by quiz:</label>
-              <select
-                value={selectedQuizId}
-                onChange={e => setSelectedQuizId(e.target.value)}
-                style={{ padding: "7px 12px", borderRadius: 8, border: "1.5px solid #d1d5db", fontSize: 13, fontFamily: "inherit", background: "#fff" }}
-              >
-                <option value="all">All Quizzes ({teacherAttempts.length} attempts)</option>
-               {myQuizzes.map(q => {
-                  const cnt = teacherAttempts.filter(a => a.quizId === q.id).length;
-                  return <option key={q.id} value={q.id}>{q.title} ({cnt})</option>;
-                })}
-              </select>
-              <select
-                value={resultSort}
-                onChange={e => setResultSort(e.target.value)}
-                style={{ padding: "7px 12px", borderRadius: 8, border: "1.5px solid #d1d5db", fontSize: 13, background: "#fff" }}
-              >
-                <option value="latest">Latest submission</option>
-                <option value="oldest">Oldest submission</option>
-                <option value="highest">Highest score first</option>
-                <option value="lowest">Lowest score first</option>
-                <option value="nameAsc">Student name (A-Z)</option>
-                <option value="nameDesc">Student name (Z-A)</option>
-              </select>
-              <span style={{ marginLeft: "auto", fontSize: 13, color: "#64748b" }}>
-               {filteredAttempts.length} result{filteredAttempts.length !== 1 ? "s" : ""}
-              </span>
-            </div>
-
-           {/* Results table */}
-           {filteredAttempts.length === 0 ? (
-              <Card><p style={{ color: "#94a3b8", textAlign: "center", margin: 0 }}>No attempts recorded yet.</p></Card>
-            ) : (
-              <Card style={{ padding: 0, overflow: "hidden" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
-                  <thead>
-                    <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #e2e8f0" }}>
-                     {["#", "Name", "USN", "Quiz", "Course", "Score", "Score %", "Time", "Actions"].map(h => (
-                        <th key={h} style={{ padding: "11px 14px", textAlign: "left", fontWeight: 700, fontSize: 12, color: "#64748b", textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                   {sortedAttempts.map((a, i) => {
-                      const quiz   = db.quizzes.find(q => q.id === a.quizId);
-                      const course = db.courses.find(c => c.id === quiz?.courseId);
-                      const pct    = getScorePercent(a);
-                      const { color, bg } = getScoreColor(pct);
-                      return (
-                        <tr key={a.id} style={{ borderBottom: "1px solid #f1f5f9", background: i % 2 === 0 ? "#fff" : "#fafafa" }}>
-                          <td style={{ padding: "11px 14px", color: "#94a3b8", fontSize: 12 }}>{i + 1}</td>
-                          <td style={{ padding: "11px 14px", fontWeight: 600, color: "#1e293b" }}>{a.studentName || ""}</td>
-                          <td style={{ padding: "11px 14px", fontFamily: "monospace", fontSize: 13, color: "#475569" }}>{a.studentUSN || ""}</td>
-                          <td style={{ padding: "11px 14px", color: "#1e293b" }}>{quiz?.title || ""}</td>
-                          <td style={{ padding: "11px 14px", color: "#64748b", fontSize: 13 }}>{course?.name || ""}</td>
-                          <td style={{ padding: "11px 14px", fontWeight: 700, color: "#1e293b" }}>
-                           {typeof a.score === "number" ? a.score : parseFloat(a.score)} / {a.maximumScore || (quiz ? getQuizMaximumScore(quiz) : "?")}
-                          </td>
-                          <td style={{ padding: "11px 14px" }}>
-                            <span style={{ background: bg, color, borderRadius: 20, padding: "3px 10px", fontSize: 12, fontWeight: 700 }}>{pct}%</span>
-                          </td>
-                          <td style={{ padding: "11px 14px", color: "#64748b", fontSize: 13 }}>{a.timeTakenSeconds ? formatDuration(a.timeTakenSeconds) : "-"}</td>
-                          <td style={{ padding: "11px 14px", display: "flex", gap: 6 }}>
-                            <Btn size="sm" variant="outline" onClick={() => printAttempt(a)}>Print</Btn>
-                            <Btn size="sm" variant="danger" onClick={() => deleteAttempt(a)}>Delete</Btn>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-
-               {/* Footer summary */}
-               {filteredAttempts.length > 0 && (() => {
-                  const avg = Math.round(filteredAttempts.reduce((s, a) => s + getScorePercent(a), 0) / filteredAttempts.length);
-                  const high = Math.max(...filteredAttempts.map(a => getScorePercent(a)));
-                  const low  = Math.min(...filteredAttempts.map(a => getScorePercent(a)));
-                  return (
-                    <div style={{ display: "flex", gap: 24, padding: "14px 20px", background: "#f8fafc", borderTop: "1.5px solid #e2e8f0" }}>
-                      <span style={{ fontSize: 13, color: "#64748b" }}>Average: <strong style={{ color: "#1e293b" }}>{avg}%</strong></span>
-                      <span style={{ fontSize: 13, color: "#64748b" }}>Highest: <strong style={{ color: "#059669" }}>{high}%</strong></span>
-                      <span style={{ fontSize: 13, color: "#64748b" }}>Lowest: <strong style={{ color: "#dc2626" }}>{low}%</strong></span>
-                      <span style={{ fontSize: 13, color: "#64748b" }}>Total: <strong style={{ color: "#1e293b" }}>{filteredAttempts.length} attempts</strong></span>
-                    </div>
-                  );
-                })()}
-              </Card>
-            )}
-          </>
-        )}
-
       </main>
-
-     {modal === "course" && (
-        <Modal title={form.id ? "Edit Course" : "New Course"} onClose={() => setModal(null)}>
-          <Input label="Course Name" value={form.name || ""} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <Textarea label="Description" value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })} />
-         {err && <p style={{ color: "#dc2626", fontSize: 13 }}>{err}</p>}
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <Btn variant="ghost" onClick={() => setModal(null)}>Cancel</Btn>
-            <Btn onClick={saveCourse}>{form.id ? "Save" : "Create Course"}</Btn>
-          </div>
-        </Modal>
-      )}
-     {modal === "quiz" && (
-        <Modal title={form.id ? "Edit Quiz" : "New Quiz"} onClose={() => setModal(null)}>
-          <Input    label="Quiz Title"   value={form.title       || ""} onChange={e => setForm({ ...form, title:       e.target.value })} />
-          <Textarea label="Description"  value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })} />
-          <Select   label="Course"       value={form.courseId    || ""} onChange={e => setForm({ ...form, courseId:    e.target.value })} options={myCourses.map(c => ({ value: c.id, label: c.name }))} />
-          <Input label="Institution Logo URL (optional)" value={form.logoUrl || ""} onChange={e => setForm({ ...form, logoUrl: e.target.value })} />
-          <Input label="Timer (minutes, 0 = no timer)" type="number" min="0" value={form.durationMinutes || 0} onChange={e => setForm({ ...form, durationMinutes: e.target.value })} />
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, fontSize: 13 }}>
-            <input type="checkbox" checked={Boolean(form.shuffleQuestions)} onChange={e => setForm({ ...form, shuffleQuestions: e.target.checked })} />
-            Randomize question order for each student
-          </label>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, fontSize: 13 }}>
-            <input type="checkbox" checked={Boolean(form.shuffleOptions)} onChange={e => setForm({ ...form, shuffleOptions: e.target.checked })} />
-            Randomize option order for each student
-          </label>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12, fontSize: 13 }}>
-            <input type="checkbox" checked={Boolean(form.secureMode)} onChange={e => setForm({ ...form, secureMode: e.target.checked })} />
-            Enable secure examination mode
-          </label>
-          {form.secureMode && <Input label="Auto-submit after violations" type="number" min="1" value={form.maxViolations || 3} onChange={e => setForm({ ...form, maxViolations: e.target.value })} />}
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 16, fontSize: 13 }}>
-            <input type="checkbox" checked={Boolean(form.hideIdentityOnScoreboard)} onChange={e => setForm({ ...form, hideIdentityOnScoreboard: e.target.checked })} />
-            Hide student identities on live scoreboard
-          </label>
-         {err && <p style={{ color: "#dc2626", fontSize: 13 }}>{err}</p>}
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-            <Btn variant="ghost" onClick={() => setModal(null)}>Cancel</Btn>
-            <Btn onClick={saveQuiz}>{form.id ? "Save" : "Create Quiz"}</Btn>
-          </div>
-        </Modal>
-      )}
-
-     {qrTarget && <QRModal title={qrTarget.title} code={qrTarget.code} quizId={qrTarget.quizId} description={qrTarget.description} onClose={() => setQrTarget(null)} />}
+      {modal === "course" && <Modal title="Create course" onClose={() => setModal(null)}>
+        <Input label="Course name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
+        <Textarea label="Description" value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} />
+        {error && <p style={{ color: "#dc2626" }}>{error}</p>}
+        <Btn disabled={saving} onClick={createCourse}>{saving ? "Creating..." : "Create course"}</Btn>
+      </Modal>}
     </div>
   );
 };
 
-//  STUDENT MODULE 
+//  STUDENT MODULE
 const StudentApp = ({ db, setDb, user, onLogout }) => {
   const [tab, setTab]             = useState("join");
   const [codeInput, setCodeInput] = useState("");
@@ -2447,6 +1116,8 @@ useEffect(() => {
         const session = saved.data();
         setActiveQuiz({ ...quiz, questions: session.questions || quiz.questions });
         setAnswers(session.answers || {});
+        setStudentName(session.studentName || user.name || "");
+        setStudentUSN(session.studentUSN || user.usn || "");
         setCurrentQuestion(session.currentQuestion || 0);
         setRemainingSeconds(session.endsAt ? Math.max(0, Math.ceil((session.endsAt - Date.now()) / 1000)) : null);
         setViolationCount(session.violationCount || 0);
@@ -2653,7 +1324,7 @@ useEffect(() => {
   //  Registration screen 
   if (showRegistration) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center", background: "#f8fafc" }}>
+      <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center", background: "#f8fafc", padding: 24 }}>
         <Card style={{ width: 450 }}>
           <h2 style={{ margin: "0 0 6px", fontWeight: 800, fontSize: 22, color: "#0f172a" }}>Student Registration</h2>
           <p style={{ margin: "0 0 24px", fontSize: 14, color: "#64748b" }}>
@@ -2709,7 +1380,7 @@ useEffect(() => {
             <>
               <div style={{ marginBottom: 28 }}>
                 <h2 style={{ margin: "0 0 6px", fontWeight: 800, fontSize: 24, color: "#0f172a" }}>{activeQuiz.title}</h2>
-                <p style={{ margin: "0 0 12px", color: "#64748b" }}>{activeQuiz.description} {activeQuiz.questions.length} questions</p>
+                <p style={{ margin: 0, color: "#64748b", fontSize: 14 }}>{activeQuiz.description} {activeQuiz.questions.length} questions</p>
                 {remainingSeconds !== null && (
                   <div style={{ marginBottom: 12, padding: "10px 14px", borderRadius: 8, background: remainingSeconds < 60 ? "#fee2e2" : "#eff6ff", color: remainingSeconds < 60 ? "#991b1b" : "#1e40af", fontWeight: 800 }}>
                     Time left: {String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:{String(remainingSeconds % 60).padStart(2, "0")}
@@ -2788,6 +1459,7 @@ useEffect(() => {
 
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 24 }}>
                 <Btn variant="ghost" disabled={currentQuestion === 0} onClick={() => setCurrentQuestion(i => i - 1)}>Previous</Btn>
+               
                 {currentQuestion < activeQuiz.questions.length - 1
                   ? <Btn onClick={() => setCurrentQuestion(i => i + 1)}>Next</Btn>
                   : <Btn size="lg" variant="success" disabled={submitting} onClick={() => submitQuiz(false)}>{submitting ? "Submitting..." : "Submit Quiz"}</Btn>}
@@ -2800,7 +1472,7 @@ useEffect(() => {
                   <span style={{ color: "#fff", fontSize: 34, fontWeight: 900 }}>{grade}</span>
                 </div>
                 <h2 style={{ margin: "0 0 6px", fontSize: 28, fontWeight: 800, color: gradeColor }}>{pct}%</h2>
-                <p style={{ margin: "0 0 6px", fontSize: 16, color: "#374151" }}>
+                <p style={{ margin: "0 0 6px", fontSize:  16, color: "#374151" }}>
                   You scored <strong>{result.score}</strong> out of <strong>{result.total}</strong>
                 </p>
                 <p style={{ margin: "0 0 6px", fontSize: 14, color: "#475569" }}>
@@ -2895,13 +1567,13 @@ useEffect(() => {
                {db.courses.filter(c => myCourseIds.includes(c.id)).map(c => {
                   const teacher = db.users.find(u => u.id === c.teacherId);
                   const qCount  = db.quizzes.filter(q => q.courseId === c.id).length;
-                  const done    = myAttempts.filter(a => db.quizzes.find(q => q.id === a.quizId && q.courseId === c.id)).length;
+                  const enrolled = db.enrollments.filter(e => e.courseId === c.id).length;
                   return (
                     <Card key={c.id} style={{ cursor: "pointer" }} onClick={() => setSelectedCourse(c)}>
                       <div style={{ width: 44, height: 44, borderRadius: 10, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, marginBottom: 12 }}></div>
                       <div style={{ fontWeight: 700, fontSize: 16, color: "#1e293b", marginBottom: 4 }}>{c.name}</div>
                       <div style={{ fontSize: 13, color: "#64748b", marginBottom: 12 }}>{c.description}</div>
-                      <div style={{ fontSize: 12, color: "#94a3b8" }}> {teacher?.name || ""}  {qCount} quiz{qCount !== 1 ? "zes" : ""}  {done} done</div>
+                      <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 6 }}> {teacher?.name || ""}  {qCount} quiz{qCount !== 1 ? "zes" : ""}  {enrolled} enrolled</div>
                     </Card>
                   );
                 })}
@@ -2919,7 +1591,7 @@ useEffect(() => {
            {db.quizzes.filter(q => q.courseId === selectedCourse.id).length === 0
               ? <Card><p style={{ color: "#94a3b8", textAlign: "center" }}>No quizzes available yet.</p></Card>
               : (
-                <div style={{ display: "grid", gap: 14 }}>
+                <div style={{ display: "grid", gap: 12 }}>
                  {db.quizzes.filter(q => q.courseId === selectedCourse.id).map(q => {
                     const attempt = [...myAttempts].reverse().find(a => a.quizId === q.id);
                     const score   = attempt ? (typeof attempt.score === "number" ? attempt.score : parseInt(attempt.score, 10)) : null;
@@ -3053,7 +1725,7 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
   };
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f8fafc", padding: 24 }}>
+    <div style={{ minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center", background: "#f8fafc", padding: 24 }}>
       <Card style={{ width: 520 }}>
         <h2 style={{ marginTop: 0 }}>Complete your profile</h2>
         <p style={{ color: "#64748b" }}>Confirm your institutional details before entering your workspace. We will also send an email-verification link.</p>
@@ -3076,7 +1748,31 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
 };
 
 const VerifyEmailPage = ({ onVerified, onLogout }) => {
-  const [message, setMessage] = useState("Verify your email address before entering the institutional workspace. Use Resend if you have not received a link.");
+  const [message, setMessage] = useState("Open the verification link in the email we sent, then return here. This page will check automatically.");
+
+  useEffect(() => {
+    let cancelled = false;
+    const checkAutomatically = async () => {
+      if (!auth.currentUser) return;
+      try {
+        await reload(auth.currentUser);
+        if (!cancelled && auth.currentUser.emailVerified) {
+          await auth.currentUser.getIdToken(true);
+          onVerified();
+        }
+      } catch (error) {
+        console.error("Unable to refresh verification status:", error);
+      }
+    };
+
+    checkAutomatically();
+    const interval = window.setInterval(checkAutomatically, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [onVerified]);
+
   const check = async () => {
     try {
       await reload(auth.currentUser);
@@ -3087,10 +1783,14 @@ const VerifyEmailPage = ({ onVerified, onLogout }) => {
       setMessage(error.message || "Unable to refresh verification status.");
     }
   };
+
   const resend = async () => {
     try {
-      await sendEmailVerification(auth.currentUser);
-      setMessage("A new verification message was sent.");
+      await sendEmailVerification(auth.currentUser, {
+        url: window.location.origin,
+        handleCodeInApp: false
+      });
+      setMessage("A new verification message was sent. Check your inbox and spam folder.");
     } catch (error) {
       setMessage(error.message || "Unable to resend verification.");
     }
@@ -3124,7 +1824,7 @@ const IndividualFacultySignupPage = ({ onCancel, onComplete }) => {
     setError("");
     let credential;
     try {
-      credential = await createUserWithEmailAndPassword(auth, form.email.trim(), form.password);
+      credential = await createUserWithEmailAndPassword(auth, form.email.trim(), form.password.trim());
       await sendEmailVerification(credential.user);
       const bootstrap = httpsCallable(functions, "bootstrapIndividualFaculty");
       const result = await bootstrap({ name: form.name.trim(), plan: form.plan });
@@ -3152,7 +1852,7 @@ const IndividualFacultySignupPage = ({ onCancel, onComplete }) => {
       <Input label="Full name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
       <Input label="Email" type="email" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} />
       <Input label="Password" type="password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} />
-      <Select label="Subscription" value={form.plan} onChange={event => setForm({ ...form, plan: event.target.value })} options={[{ value: "monthly", label: "Monthly plan" }, { value: "annual", label: "Annual plan" }]} />
+      <Select label="Subscription" value={form.plan} onChange={event => setForm({ ...form, plan: event.target.value })} options={[{ value: "monthly", label: "Monthly" }, { value: "annual", label: "Annual" }]} />
       {error && <p style={{ color: "#dc2626" }}>{error}</p>}
       <div style={{ display: "flex", gap: 10 }}><Btn variant="ghost" onClick={onCancel}>Back</Btn><Btn disabled={saving} onClick={submit}>{saving ? "Creating..." : "Continue to subscription"}</Btn></div>
     </Card>
@@ -3196,7 +1896,7 @@ const InvitationSignupPage = ({ token, onCancel, onComplete }) => {
         <Input label="Full name" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
         <Input label="Create password" type="password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} />
         {error && <p style={{ color: "#dc2626" }}>{error}</p>}
-        <div style={{ display: "flex", gap: 10 }}><Btn variant="ghost" onClick={onCancel}>Back</Btn><Btn disabled={saving || !preview} onClick={accept}>{saving ? "Joining..." : "Accept invitation"}</Btn></div>
+        <div style={{ display: "flex", gap: 10 }}><Btn variant="ghost" onClick={onCancel}>Back</Btn><Btn disabled={saving} onClick={accept}>{saving ? "Joining..." : "Accept invitation"}</Btn></div>
       </Card>
     </div>
   );
@@ -3237,7 +1937,6 @@ const LoginPage = ({ onLogin, onCreateIndividual }) => {
   const [password, setPassword] = useState("");
   const [err, setErr]           = useState("");
 
-  
 
   //  Fix 1: handleLogin defined inside the component 
  
@@ -3609,3 +2308,16 @@ const invitationToken = new URLSearchParams(window.location.search).get("invite"
   }
   return   <StudentApp db={db} setDb={setDb} user={currentUser} onLogout={logout} />;
 }
+
+//  Friendly Firebase Callable error handling
+const getCallableErrorMessage = (error, fallback) => {
+  const code = String(error?.code || "").toLowerCase();
+  const message = String(error?.message || "").trim();
+  if (code.includes("internal") || message.toLowerCase() === "internal") {
+    return "Platform backend is unavailable or misconfigured. Deploy the latest Firebase Cloud Functions and try again.";
+  }
+  if (code.includes("not-found") || message.toLowerCase().includes("not found") || message.toLowerCase().includes("not deployed")) {
+    return "The platform backend is not deployed. Deploy the Firebase Cloud Functions and try again.";
+  }
+  return message || fallback;
+};

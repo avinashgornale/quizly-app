@@ -442,7 +442,7 @@ export const createIndependentFaculty = onCall(async (request) => {
   }
   let account;
   try {
-    account = await getAuth().createUser({ email: profile.email, password, displayName: profile.name, emailVerified: false });
+    account = await getAuth().createUser({ email: profile.email, password, displayName: profile.name, emailVerified: true });
     const result = await provisionIndividualFaculty({
       uid: account.uid,
       email: profile.email,
@@ -470,26 +470,30 @@ export const createIndependentFaculty = onCall(async (request) => {
 
 export const listIndependentFaculty = onCall(async (request) => {
   await requirePlatformAdministrator(request);
-  const snapshot = await db.collection("users").where("accountType", "==", "individual_faculty").limit(500).get();
-  const faculty = await Promise.all(snapshot.docs.map(async document => {
-    const profile = document.data();
-    const organization = profile.organizationId
-      ? await db.collection("organizations").doc(profile.organizationId).get()
-      : null;
-    const subscription = organization?.exists ? organization.data()?.subscription || {} : {};
-    return {
-      uid: document.id,
-      name: profile.name || "",
-      email: profile.email || "",
-      organizationId: profile.organizationId || "",
-      plan: subscription.plan || "",
-      billingCycle: subscription.billingCycle || "",
-      billingMode: subscription.billingMode || "",
-      subscriptionStatus: subscription.status || "unknown",
-      createdAt: profile.createdAt || ""
-    };
-  }));
-  return { faculty: faculty.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+  try {
+    const snapshot = await db.collection("users").where("accountType", "==", "individual_faculty").limit(500).get();
+    const faculty = await Promise.all(snapshot.docs.map(async document => {
+      const profile = document.data();
+      const organization = profile.organizationId
+        ? await db.collection("organizations").doc(profile.organizationId).get()
+        : null;
+      const subscription = organization?.exists ? organization.data()?.subscription || {} : {};
+      return {
+        uid: document.id,
+        name: profile.name || "",
+        email: profile.email || "",
+        organizationId: profile.organizationId || "",
+        plan: subscription.plan || "",
+        billingCycle: subscription.billingCycle || "",
+        billingMode: subscription.billingMode || "",
+        subscriptionStatus: subscription.status || "unknown",
+        createdAt: profile.createdAt || ""
+      };
+    }));
+    return { faculty: faculty.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+  } catch (error) {
+    throw new HttpsError("internal", "Failed to list independent faculty. Please try again.");
+  }
 });
 
 export const createManagedInstitution = onCall(async (request) => {
@@ -505,7 +509,7 @@ export const createManagedInstitution = onCall(async (request) => {
   }
   let account;
   try {
-    account = await getAuth().createUser({ email: coordinatorEmail, password, displayName: coordinatorName, emailVerified: false });
+    account = await getAuth().createUser({ email: coordinatorEmail, password, displayName: coordinatorName, emailVerified: true });
     const organizationRef = db.collection("organizations").doc();
     const now = new Date().toISOString();
     const active = billingMode === "complimentary";
@@ -555,24 +559,29 @@ export const createManagedInstitution = onCall(async (request) => {
 
 export const listManagedInstitutions = onCall(async (request) => {
   await requirePlatformAdministrator(request);
-  const snapshot = await db.collection("organizations").where("type", "==", "institution").limit(500).get();
-  const institutions = await Promise.all(snapshot.docs.map(async document => {
-    const data = document.data();
-    const coordinator = data.ownerId ? await db.collection("users").doc(data.ownerId).get() : null;
-    return {
-      id: document.id,
-      name: data.name || "",
-      status: data.status || "",
-      coordinatorName: coordinator?.exists ? coordinator.data()?.name || "" : "",
-      coordinatorEmail: coordinator?.exists ? coordinator.data()?.email || "" : "",
-      billingCycle: data.subscription?.billingCycle || "",
-      billingMode: data.subscription?.billingMode || "",
-      subscriptionStatus: data.subscription?.status || "unknown",
-      paymentReference: data.subscription?.paymentReference || "",
-      createdAt: data.createdAt || ""
-    };
-  }));
-  return { institutions: institutions.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+  try {
+    const snapshot = await db.collection("organizations").where("type", "==", "institution").limit(500).get();
+    const institutions = await Promise.all(snapshot.docs.map(async document => {
+      const data = document.data();
+      const coordinator = data.ownerId ? await db.collection("users").doc(data.ownerId).get() : null;
+      return {
+        id: document.id,
+        name: data.name || "",
+        status: data.status || "",
+        coordinatorName: coordinator?.exists ? coordinator.data()?.name || "" : "",
+        coordinatorEmail: coordinator?.exists ? coordinator.data()?.email || "" : "",
+        billingCycle: data.subscription?.billingCycle || "",
+        billingMode: data.subscription?.billingMode || "",
+        subscriptionStatus: data.subscription?.status || "unknown",
+        paymentReference: data.subscription?.paymentReference || "",
+        createdAt: data.createdAt || ""
+      };
+    }));
+    return { institutions: institutions.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) };
+  } catch (error) {
+    console.error("Managed institution listing failed", error);
+    throw new HttpsError("internal", "Failed to list institutions. Please try again.");
+  }
 });
 
 export const activateInstitutionSubscription = onCall(async (request) => {
@@ -594,6 +603,24 @@ export const activateInstitutionSubscription = onCall(async (request) => {
   });
   await db.collection("auditLogs").add({ action: "institution.subscription_activated", actorId: request.auth.uid, organizationId, paymentReference, createdAt: now });
   return { active: true };
+});
+
+export const verifySuperAdminCreatedAccounts = onCall(async (request) => {
+  await requirePlatformAdministrator(request);
+  const snapshot = await db.collection("users").where("createdBy", "==", request.auth.uid).limit(500).get();
+  let updated = 0;
+  for (const document of snapshot.docs) {
+    try {
+      const account = await getAuth().getUser(document.id);
+      if (!account.emailVerified) {
+        await getAuth().updateUser(document.id, { emailVerified: true });
+        updated += 1;
+      }
+    } catch (error) {
+      if (error.code !== "auth/user-not-found") throw error;
+    }
+  }
+  return { checked: snapshot.size, updated };
 });
 
 export const bootstrapOrganization = onCall(async (request) => {
