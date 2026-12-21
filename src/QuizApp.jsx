@@ -9,6 +9,8 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
   deleteUser as deleteAuthUser,
   applyActionCode,
   reload,
@@ -1571,7 +1573,9 @@ useEffect(() => {
                   const enrolled = db.enrollments.filter(e => e.courseId === c.id).length;
                   return (
                     <Card key={c.id} style={{ cursor: "pointer" }} onClick={() => setSelectedCourse(c)}>
-                      <div style={{ width: 44, height: 44, borderRadius: 10, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, marginBottom: 12 }}></div>
+                      <div style={{ width: 44, height: 44, borderRadius: 10, background: "#eff6ff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, marginBottom: 12 }}>
+                        {/* <IconBookOpen /> */}
+                      </div>
                       <div style={{ fontWeight: 700, fontSize: 16, color: "#1e293b", marginBottom: 4 }}>{c.name}</div>
                       <div style={{ fontSize: 13, color: "#64748b", marginBottom: 12 }}>{c.description}</div>
                       <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 6 }}> {teacher?.name || ""}  {qCount} quiz{qCount !== 1 ? "zes" : ""}  {enrolled} enrolled</div>
@@ -1683,6 +1687,7 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
     programId: user.programId || "",
     batch: user.batch || "",
     batchId: user.batchId || "",
+    currentPassword: "",
     newPassword: ""
   });
   const [error, setError] = useState("");
@@ -1692,10 +1697,15 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
     if (!form.name.trim()) return setError("Your name is required.");
     if (user.role === "student" && !form.usn.trim()) return setError("Your USN or student ID is required.");
     if (user.mustChangePassword && form.newPassword.length < 8) return setError("Choose a new password with at least 8 characters.");
+    if (user.mustChangePassword && !form.currentPassword) return setError("Enter your temporary password before choosing a new password.");
     setSaving(true);
     setError("");
     try {
-      if (user.mustChangePassword) await updatePassword(auth.currentUser, form.newPassword);
+      if (user.mustChangePassword) {
+        const credential = EmailAuthProvider.credential(auth.currentUser.email, form.currentPassword);
+        await reauthenticateWithCredential(auth.currentUser, credential);
+        await updatePassword(auth.currentUser, form.newPassword);
+      }
       if (auth.currentUser && !auth.currentUser.emailVerified) {
         await sendEmailVerification(auth.currentUser).catch(() => {});
       }
@@ -1718,7 +1728,13 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
       await setDoc(doc(firestore, "users", user.id), profile, { merge: true });
       onComplete({ ...user, ...profile });
     } catch (setupError) {
-      setError(setupError.message || "Unable to complete account setup.");
+      if (setupError.code === "auth/requires-recent-login") {
+        setError("For security, enter your temporary password below and try again.");
+      } else if (setupError.code === "auth/wrong-password" || setupError.code === "auth/invalid-credential") {
+        setError("The temporary password is incorrect. Check the password sent by the administrator.");
+      } else {
+        setError(setupError.message || "Unable to complete account setup.");
+      }
     } finally {
       setSaving(false);
     }
@@ -1739,7 +1755,10 @@ const AccountSetupPage = ({ user, db, onComplete }) => {
           {db.programs.length ? <Select label="Program" value={form.programId} onChange={event => setForm({ ...form, programId: event.target.value })} options={[{ value: "", label: "Select program" }, ...db.programs.map(item => ({ value: item.id, label: item.name }))]} /> : <Input label="Program" value={form.program} onChange={event => setForm({ ...form, program: event.target.value })} />}
           {db.batches.length ? <Select label="Batch / graduating year" value={form.batchId} onChange={event => setForm({ ...form, batchId: event.target.value })} options={[{ value: "", label: "Select batch" }, ...db.batches.map(item => ({ value: item.id, label: item.name }))]} /> : <Input label="Batch / graduating year" value={form.batch} onChange={event => setForm({ ...form, batch: event.target.value })} />}
         </>}
-        {user.mustChangePassword && <Input label="Choose a new password" type="password" value={form.newPassword} onChange={event => setForm({ ...form, newPassword: event.target.value })} />}
+        {user.mustChangePassword && <>
+          <Input label="Temporary password" type="password" value={form.currentPassword} onChange={event => setForm({ ...form, currentPassword: event.target.value })} />
+          <Input label="Choose a new password" type="password" value={form.newPassword} onChange={event => setForm({ ...form, newPassword: event.target.value })} />
+        </>}
         {error && <p style={{ color: "#dc2626" }}>{error}</p>}
         <Btn disabled={saving} onClick={complete}>{saving ? "Saving..." : "Complete setup"}</Btn>
       </Card>
